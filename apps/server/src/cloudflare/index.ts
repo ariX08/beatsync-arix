@@ -177,6 +177,21 @@ export default {
     const state = await exists.json().catch(() => ({ exists: false })) as { exists?: boolean };
     if (!state.exists) return response({ error: "Room not found or expired. Ask the host to create a room." }, 404, origin);
 
+    const authorization = await registry(env, "/authorize-join", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        roomId: join.value.roomId,
+        hostToken: url.searchParams.get("hostToken") ?? "",
+      }),
+    });
+    const authorizationState = await authorization.json().catch(() => ({ allowed: false })) as {
+      allowed?: boolean;
+    };
+    if (!authorization.ok || !authorizationState.allowed) {
+      return response({ error: "Only the room creator can open a room before its first connection." }, 403, origin);
+    }
+
     const id = env.ROOMS.idFromName(join.value.roomId);
     const roomResponse = await env.ROOMS.get(id).fetch(request);
 
