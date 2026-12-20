@@ -1,4 +1,4 @@
-# Beatsync R2 Migration Documentation
+# Beatsync R2 Migration Documentation:
 
 This document contains implementation details for the Cloudflare R2 integration that replaced the original filesystem-based audio storage.
 
