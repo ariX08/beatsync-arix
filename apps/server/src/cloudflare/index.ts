@@ -150,6 +150,24 @@ export default {
       const exists = await registry(env, "/exists?roomId=" + roomId);
       const state = await exists.json().catch(() => ({ exists: false })) as { exists?: boolean; state?: string };
       if (!state.exists) return response({ error: "Room not found or expired." }, 404, origin);
+
+      const authorization = await registry(env, "/authorize-join", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          roomId,
+          hostToken: url.searchParams.get("hostToken") ?? "",
+        }),
+      });
+      const authorizationState = await authorization.json().catch(() => ({ allowed: false })) as {
+        allowed?: boolean;
+      };
+      if (!authorization.ok || !authorizationState.allowed) {
+        return response({
+          error: "This room has not been opened by its creator yet.",
+        }, 403, origin);
+      }
+
       return response({ exists: true, state: state.state ?? "pending" }, 200, origin);
     }
 
