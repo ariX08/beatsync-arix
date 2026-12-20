@@ -486,9 +486,16 @@ export class HarmonyRoom {
     this.adapters.delete(socket);
     if (attachment && this.currentSockets.get(attachment.clientId) === socket) {
       this.currentSockets.delete(attachment.clientId);
+      this.messageRates.delete(attachment.clientId);
       this.room.removeClient(attachment.clientId);
       this.broadcastClientChange();
       await this.persistRoom();
+
+      const remaining = this.ctx.getWebSockets().filter((candidate) => candidate !== socket);
+      if (remaining.length === 0) {
+        await this.ctx.storage.setAlarm(Date.now() + ROOM_RETENTION_MS);
+        await this.updateRegistry("/empty", { roomId: this.roomId });
+      }
     }
     try {
       socket.close(1011, "WebSocket error");
