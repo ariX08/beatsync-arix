@@ -18,7 +18,8 @@ type MockEnv = {
 
 function createEnv(overrides: Partial<MockEnv> = {}) {
   const routed: string[] = [];
-  const registered = new Set(["123456"]);
+  const registered = new Set(["123456", "123457"]);
+  const pending = new Set(["123457"]);
   const registryCalls: string[] = [];
   const env: MockEnv = {
     ALLOWED_ORIGINS: TRUSTED_ORIGIN,
@@ -41,20 +42,28 @@ function createEnv(overrides: Partial<MockEnv> = {}) {
             const roomId = url.searchParams.get("roomId") ?? "";
             return Response.json({
               exists: registered.has(roomId),
-              state: registered.has(roomId) ? "active" : undefined,
+              state: !registered.has(roomId) ? undefined : pending.has(roomId) ? "pending" : "active",
             });
           }
           if (url.pathname === "/authorize-join") {
-            const body = await request.json() as { roomId?: string };
-            const allowed = registered.has(body.roomId ?? "");
-            return Response.json({ allowed, creator: false }, { status: allowed ? 200 : 403 });
+            const body = await request.json() as { roomId?: string; hostToken?: string };
+            const roomId = body.roomId ?? "";
+            const exists = registered.has(roomId);
+            const isPending = pending.has(roomId);
+            const creator = isPending && body.hostToken === "test-host-token";
+            const allowed = exists && (!isPending || creator);
+            return Response.json({ allowed, creator }, { status: allowed ? 200 : 403 });
           }
           if (url.pathname.startsWith("/consume-")) return Response.json({ allowed: true });
           if (url.pathname === "/create") {
             registered.add("654321");
             return Response.json({ roomId: "654321", hostToken: "host-token-test" });
           }
-          if (url.pathname === "/activate" || url.pathname === "/empty") return Response.json({ updated: true });
+          if (url.pathname === "/activate") {
+            pending.delete("123457");
+            return Response.json({ activated: true });
+          }
+          if (url.pathname === "/empty") return Response.json({ updated: true });
           return Response.json({ error: "Not found" }, { status: 404 });
         },
       }),
@@ -108,13 +117,44 @@ describe("Cloudflare Harmony Worker", () => {
     expect(routed).toHaveLength(0);
   });
 
-  it("requires the creator capability before allowing a pending room to be claimed", async () => {
-    const { env, routed, registered } = createEnv();
-    registered.delete("123456");
-    const response = await worker.fetch(roomRequest(), env as never);
+  it("rejects a pending room unless the creator capability is supplied", async () => {
+    const { env, routed } = createEnv();
+    const response = await worker.fetch(roomRequest("123457"), env as never);
+    const body = await response.json();
 
-    expect(response.status).toBe(404);
+    expect(response.status).toBe(403);
+    expect(body.error).toContain("creator");
     expect(routed).toHaveLength(0);
+  });
+
+  it("allows the pending room's creator capability to open the first connection", async () => {
+    const { env, routed } = createEnv();
+    const response = await worker.fetch(
+      roomRequest("123457", "&hostToken=test-host-token"),
+      env as never,
+    );
+
+    expect(response.status).toBe(200);
+    expect(routed).toEqual(["123457"]);
+  });
+
+  it("requires creator authorization during the room preflight lookup", async () => {
+    const { env } = createEnv();
+    const denied = await worker.fetch(
+      new Request("https://rooms.example/rooms/123457", {
+        headers: { Origin: TRUSTED_ORIGIN },
+      }),
+      env as never,
+    );
+    const allowed = await worker.fetch(
+      new Request("https://rooms.example/rooms/123457?hostToken=test-host-token", {
+        headers: { Origin: TRUSTED_ORIGIN },
+      }),
+      env as never,
+    );
+
+    expect(denied.status).toBe(403);
+    expect(allowed.status).toBe(200);
   });
 
   it("rejects missing or untrusted origins before routing a room", async () => {
