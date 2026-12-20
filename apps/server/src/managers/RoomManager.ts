@@ -1,6 +1,5 @@
 import { calculateScheduleTimeMs, DEFAULT_CLIENT_RTT_MS } from "@/config";
-import { IS_DEMO_MODE, IS_HARMONY_MODE } from "@/demo";
-import { deleteObjectsWithPrefix } from "@/lib/r2";
+import { IS_DEMO_MODE, IS_HARMONY_MODE } from "@/modes";
 import { ChatManager } from "@/managers/ChatManager";
 import { calculateGainFromDistanceToSource } from "@/spatial";
 import { debounce } from "@/utils/debounce";
@@ -116,6 +115,8 @@ export class RoomManager {
   }, 500);
   private readonly debouncedAudioReady = debounce(() => this.flushAudioReadyBroadcast(), 200);
   private heartbeatCheckInterval?: NodeJS.Timeout;
+  private readonly harmonyMode: boolean;
+  private readonly heartbeatChecksEnabled: boolean;
   private onClientCountChange?: () => void;
   private onBecameEmpty?: () => void;
   private playbackState: RoomPlaybackState = INITIAL_PLAYBACK_STATE;
@@ -134,10 +135,13 @@ export class RoomManager {
   constructor(
     private readonly roomId: string,
     onClientCountChange?: () => void, // To update the global # of clients active
-    onBecameEmpty?: () => void // To schedule room cleanup when the reaper removes the last client
+    onBecameEmpty?: () => void, // To schedule room cleanup when the reaper removes the last client
+    options: { harmonyMode?: boolean; heartbeatChecks?: boolean } = {}
   ) {
     this.onClientCountChange = onClientCountChange;
     this.onBecameEmpty = onBecameEmpty;
+    this.harmonyMode = options.harmonyMode ?? IS_HARMONY_MODE;
+    this.heartbeatChecksEnabled = options.heartbeatChecks ?? true;
     this.chatManager = new ChatManager({ roomId });
     if (IS_DEMO_MODE) {
       this.globalVolume = 0.8;
@@ -1049,8 +1053,11 @@ export class RoomManager {
     this.stopSpatialAudio();
     this.stopHeartbeatChecking();
 
-    if (!IS_DEMO_MODE && !IS_HARMONY_MODE) {
+    if (!IS_DEMO_MODE && !this.harmonyMode) {
       try {
+        // Keep the storage adapter out of the Cloudflare room Worker bundle's
+        // eager module graph. Harmony mode never touches R2.
+        const { deleteObjectsWithPrefix } = await import("@/lib/r2");
         const result = await deleteObjectsWithPrefix(`room-${this.roomId}`);
         console.log(`✅ Room ${this.roomId} objects deleted: ${result.deletedCount}`);
       } catch (error) {
@@ -1103,6 +1110,10 @@ export class RoomManager {
    * Start checking for stale client connections
    */
   private startHeartbeatChecking(): void {
+    // Cloudflare's hibernatable WebSockets own connection liveness. A timer
+    // inside a Durable Object would prevent hibernation and incur idle duration.
+    if (!this.heartbeatChecksEnabled) return;
+
     // Don't start if already running
     if (this.heartbeatCheckInterval) return;
 
