@@ -85,6 +85,11 @@ below so the deployment is repeatable.
 
 The repository includes `.github/workflows/cloudflare-rooms.yml`.
 
+**Important while this PR is still open:** GitHub only enables
+`workflow_dispatch` for workflow files that already exist on the repository's
+default branch. Until this PR is merged, use the terminal deployment steps
+above. After the workflow file is on the default branch:
+
 1. In Cloudflare, create an API token with permission to deploy Workers and
    manage the account's Durable Objects. Use the narrowest permissions that
    allow Worker deployments and Durable Object namespace migrations.
