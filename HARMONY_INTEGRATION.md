@@ -155,16 +155,24 @@ That is a browser autoplay restriction, not a room-server failure.
   to Durable Object storage after state-changing actions and restored when the
   object wakes.
 - A fully empty room is retained for up to 24 hours after its last socket
-  closes, then the alarm removes its stored snapshot. Rejoining before that
-  cleanup reuses the same room state.
+  closes. The alarm then clears the Durable Object's entire SQLite database
+  and resets the room manager. Rejoining before that cleanup reuses the same
+  room state.
 - Hibernation discards in-memory state, not the durable room snapshot or
-  healthy WebSocket connections. Cloudflare documents that hibernation does
-  not accrue billable duration while the object is eligible and hibernated.
-- The Free plan includes 100,000 Durable Object requests per day and 13,000
-  GB-seconds per day; usage beyond the included allowance is billed according
-  to Cloudflare's current pricing. A connected client sends two NTP messages
-  per 2.5-second synchronization interval while playing, so keep an eye on
-  request usage if rooms become busy.
+  healthy WebSocket connections. Cloudflare documents that an eligible,
+  hibernated object does not accrue duration charges.
+- Current Workers Free Durable Object allowances include 100,000 requests
+  and 13,000 GB-seconds per day, plus 5 million SQLite row reads, 100,000 row
+  writes per day and 5 GB total SQLite storage. Exceeding a Free allowance can
+  cause further operations to fail rather than automatically switching to
+  pay-as-you-go.
+- Cloudflare counts incoming WebSocket messages at a 20:1 ratio for request
+  billing; outgoing WebSocket messages are not charged as requests. During
+  playback, each Harmony client sends two incoming NTP probes per 2.5-second
+  interval, equivalent to about 144 billed request units per active
+  listener-hour before joins, chat and playback commands. Those messages still
+  execute JavaScript and contribute to duration usage, so monitor the
+  dashboard if rooms become busy.
 - Server-side liveness timer reaping is intentionally disabled in this
   runtime because timer callbacks prevent hibernation. Cloudflare delivers
   close/error events for disconnected sockets; browser clients reconnect with
