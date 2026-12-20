@@ -63,6 +63,36 @@ function originRejected(origin: string | null): Response {
   );
 }
 
+function preflightResponse(origin: string | null): Response {
+  const headers = new Headers({
+    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type",
+    "Access-Control-Max-Age": "600",
+    "Cache-Control": "no-store",
+  });
+
+  if (!origin) {
+    return response({ error: "An Origin header is required." }, 403);
+  }
+
+  try {
+    const parsed = new URL(origin);
+    if (
+      parsed.origin !== origin ||
+      (parsed.protocol !== "https:" && parsed.protocol !== "http:") ||
+      parsed.username ||
+      parsed.password
+    ) {
+      return response({ error: "Invalid Origin header." }, 403);
+    }
+    headers.set("Access-Control-Allow-Origin", origin);
+    headers.set("Vary", "Origin");
+    return new Response(null, { status: 204, headers });
+  } catch {
+    return response({ error: "Invalid Origin header." }, 403);
+  }
+}
+
 function registry(env: Env, path: string, init?: RequestInit): Promise<Response> {
   const id = env.ROOM_REGISTRY.idFromName("harmony-room-registry-v1");
   const stub = env.ROOM_REGISTRY.get(id);
@@ -123,22 +153,15 @@ export default {
       );
     }
 
-    if (!isAllowedOrigin(origin, env.ALLOWED_ORIGINS)) {
-      return originRejected(origin);
+    // Allow a syntactically valid preflight to complete so the actual
+    // request can receive a readable, explicit 403 when its origin is not
+    // allowlisted. No room operation or data is exposed by this response.
+    if (request.method === "OPTIONS") {
+      return preflightResponse(origin);
     }
 
-    if (request.method === "OPTIONS") {
-      return new Response(null, {
-        status: 204,
-        headers: {
-          "Access-Control-Allow-Origin": origin!,
-          "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-          "Access-Control-Allow-Headers": "Content-Type",
-          "Access-Control-Max-Age": "600",
-          "Vary": "Origin",
-          "Cache-Control": "no-store",
-        },
-      });
+    if (!isAllowedOrigin(origin, env.ALLOWED_ORIGINS)) {
+      return originRejected(origin);
     }
 
     const ip = clientIp(request);
