@@ -117,6 +117,7 @@ export class RoomManager {
   private heartbeatCheckInterval?: NodeJS.Timeout;
   private readonly harmonyMode: boolean;
   private readonly heartbeatChecksEnabled: boolean;
+  private readonly deleteRoomStorage?: () => Promise<void>;
   private onClientCountChange?: () => void;
   private onBecameEmpty?: () => void;
   private playbackState: RoomPlaybackState = INITIAL_PLAYBACK_STATE;
@@ -136,12 +137,17 @@ export class RoomManager {
     private readonly roomId: string,
     onClientCountChange?: () => void, // To update the global # of clients active
     onBecameEmpty?: () => void, // To schedule room cleanup when the reaper removes the last client
-    options: { harmonyMode?: boolean; heartbeatChecks?: boolean } = {}
+    options: {
+      harmonyMode?: boolean;
+      heartbeatChecks?: boolean;
+      deleteRoomStorage?: () => Promise<void>;
+    } = {}
   ) {
     this.onClientCountChange = onClientCountChange;
     this.onBecameEmpty = onBecameEmpty;
     this.harmonyMode = options.harmonyMode ?? IS_HARMONY_MODE;
     this.heartbeatChecksEnabled = options.heartbeatChecks ?? true;
+    this.deleteRoomStorage = options.deleteRoomStorage;
     this.chatManager = new ChatManager({ roomId });
     if (IS_DEMO_MODE) {
       this.globalVolume = 0.8;
@@ -1053,15 +1059,11 @@ export class RoomManager {
     this.stopSpatialAudio();
     this.stopHeartbeatChecking();
 
-    if (!IS_DEMO_MODE && !this.harmonyMode) {
+    if (!IS_DEMO_MODE && !this.harmonyMode && this.deleteRoomStorage) {
       try {
-        // Keep the storage adapter out of the Cloudflare room Worker bundle's
-        // eager module graph. Harmony mode never touches R2.
-        const { deleteObjectsWithPrefix } = await import("@/lib/r2");
-        const result = await deleteObjectsWithPrefix(`room-${this.roomId}`);
-        console.log(`✅ Room ${this.roomId} objects deleted: ${result.deletedCount}`);
+        await this.deleteRoomStorage();
       } catch (error) {
-        console.error(`❌ Room ${this.roomId} cleanup failed:`, error);
+        console.error(`❌ Room ${this.roomId} storage cleanup failed:`, error);
       }
     }
   }
