@@ -65,10 +65,11 @@ describe("Cloudflare room request validation", () => {
     ).toBe(true);
   });
 
-  it("supports an optional exact-origin allowlist", () => {
-    expect(isAllowedOrigin("https://auralmusic.vercel.app", "")).toBe(true);
+  it("requires a configured exact origin and rejects missing Origin headers", () => {
     expect(isAllowedOrigin("https://auralmusic.vercel.app", "https://auralmusic.vercel.app")).toBe(true);
     expect(isAllowedOrigin("https://evil.example", "https://auralmusic.vercel.app")).toBe(false);
-    expect(isAllowedOrigin(null, "https://auralmusic.vercel.app")).toBe(true);
+    expect(isAllowedOrigin(null, "https://auralmusic.vercel.app")).toBe(false);
+    expect(isAllowedOrigin("https://auralmusic.vercel.app", "")).toBe(false);
+    expect(isAllowedOrigin("https://auralmusic.vercel.app.evil.example", "https://auralmusic.vercel.app")).toBe(false);
   });
 });
