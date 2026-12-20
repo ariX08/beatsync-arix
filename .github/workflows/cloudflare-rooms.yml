@@ -47,13 +47,12 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
 
       - name: Install workspace dependencies
         run: bun install --frozen-lockfile
 
       - name: Test Cloudflare room request validation
-        run: bun test apps/server/src/cloudflare/protocol.test.ts
+        run: bun test apps/server/src/cloudflare/*.test.ts
 
       - name: Type-check server package
         working-directory: apps/server
