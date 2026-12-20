@@ -1,6 +1,6 @@
 import { RoomManager, type RoomBackupType } from "../managers/RoomManager";
 import { WSRequestSchema } from "@beatsync/shared";
-import type { PlayActionType } from "@beatsync/shared";
+import type { PlayActionType, PlaybackControlsPermissionsType } from "@beatsync/shared";
 import {
   HARMONY_ROOM_ACTIONS,
   parseRoomJoin,
@@ -57,6 +57,8 @@ declare const WebSocketPair: {
 };
 
 const ROOM_BACKUP_KEY = "harmony-room-backup:v1";
+const ROOM_HOST_CLIENT_KEY = "harmony-room-host-client:v1";
+const ROOM_PLAYBACK_PERMISSION_KEY = "harmony-room-playback-permission:v1";
 const ROOM_RETENTION_MS = 24 * 60 * 60 * 1000;
 const MAX_CHAT_LENGTH = 500;
 
@@ -127,13 +129,31 @@ export class HarmonyRoom {
       }
     }
 
+    // Keep the room owner stable across Worker restarts and periods when every
+    // listener has disconnected. Migrate existing rooms by preserving their
+    // original first admin as the host when no explicit owner key exists.
+    let hostClientId = await this.ctx.storage.get<string>(ROOM_HOST_CLIENT_KEY);
+    if (!hostClientId) {
+      const backup = await this.ctx.storage.get<RoomBackupType>(ROOM_BACKUP_KEY);
+      const legacyHost =
+        backup?.clientDatas.find((entry) => entry.isCreator) ??
+        backup?.clientDatas.find((entry) => entry.isAdmin);
+      hostClientId = legacyHost?.clientId ??
+        (this.ctx.getWebSockets().length === 0 ? join.value.clientId : undefined);
+      if (hostClientId) {
+        this.room.setCreator(hostClientId);
+        await this.ctx.storage.put(ROOM_HOST_CLIENT_KEY, hostClientId);
+      }
+    }
+    const isCreator = hostClientId === join.value.clientId;
+
     const pair = new WebSocketPair();
     const client = pair[0];
     const server = pair[1];
     const attachment: RoomSocketAttachment = {
       ...join.value,
-      isAdmin: false,
-      isCreator: false,
+      isAdmin: isCreator,
+      isCreator,
     };
 
     this.ctx.acceptWebSocket(server);
@@ -230,7 +250,7 @@ export class HarmonyRoom {
     try {
       switch (requestData.data.type) {
         case "PLAY": {
-          if (!this.canMutate(adapter)) return;
+          if (!this.canControlPlayback(adapter)) return;
           if (!requestData.data.audioSource.startsWith("aural:")) {
             this.sendError(adapter, "Harmony rooms accept opaque aural: track references only");
             return;
@@ -244,7 +264,7 @@ export class HarmonyRoom {
         }
 
         case "PAUSE": {
-          if (!this.canMutate(adapter)) return;
+          if (!this.canControlPlayback(adapter)) return;
           const serverTimeToExecute = this.room.getScheduledExecutionTime();
           const success = this.room.updatePlaybackSchedulePause(requestData.data, serverTimeToExecute);
           if (!success) {
@@ -265,8 +285,37 @@ export class HarmonyRoom {
           return;
         }
 
+        case "ADD_AUDIO_SOURCE": {
+          if (!this.isActiveParticipant(adapter)) return;
+          const source = requestData.data.source;
+          if (!source.url.startsWith("aural:") || source.url.length > 8192) {
+            this.sendError(adapter, "Harmony rooms accept valid opaque aural: track references only");
+            return;
+          }
+          const existing = this.room.getAudioSources();
+          if (existing.some((entry) => entry.url === source.url)) {
+            this.sendError(adapter, "That song is already in the room queue");
+            return;
+          }
+          if (existing.length >= 100) {
+            this.sendError(adapter, "Harmony room queues are limited to 100 entries");
+            return;
+          }
+          const error = this.room.reorderAudioSource([...existing, source]);
+          if (error instanceof Error) {
+            this.sendError(adapter, error.message);
+            return;
+          }
+          this.broadcast({
+            type: "ROOM_EVENT",
+            event: { type: "SET_AUDIO_SOURCES", sources: this.room.getAudioSources() },
+          });
+          await this.persistRoom();
+          return;
+        }
+
         case "REORDER_AUDIO_SOURCES": {
-          if (!this.canMutate(adapter)) return;
+          if (!this.canManageQueue(adapter)) return;
           const error = this.room.reorderAudioSource(requestData.data.reorderedAudioSources);
           if (error instanceof Error) {
             this.sendError(adapter, error.message);
@@ -275,6 +324,46 @@ export class HarmonyRoom {
           this.broadcast({
             type: "ROOM_EVENT",
             event: { type: "SET_AUDIO_SOURCES", sources: this.room.getAudioSources() },
+          });
+          await this.persistRoom();
+          return;
+        }
+
+        case "SET_ADMIN": {
+          if (!this.isHost(adapter)) {
+            this.sendError(adapter, "Only the room host can manage admin roles");
+            return;
+          }
+          const target = this.room.getClients().find((entry) => entry.clientId === requestData.data.clientId);
+          if (!target) {
+            this.sendError(adapter, "That participant is no longer in the room");
+            return;
+          }
+          if (target.isCreator && !requestData.data.isAdmin) {
+            this.sendError(adapter, "The host must remain an admin");
+            return;
+          }
+          this.room.setAdmin({
+            targetClientId: requestData.data.clientId,
+            isAdmin: requestData.data.isAdmin,
+          });
+          this.broadcastClientChange();
+          await this.persistRoom();
+          return;
+        }
+
+        case "SET_PLAYBACK_CONTROLS": {
+          if (!this.isHost(adapter)) {
+            this.sendError(adapter, "Only the room host can change playback permissions");
+            return;
+          }
+          this.room.setPlaybackControls(requestData.data.permissions);
+          this.broadcast({
+            type: "ROOM_EVENT",
+            event: {
+              type: "SET_PLAYBACK_CONTROLS",
+              permissions: requestData.data.permissions,
+            },
           });
           await this.persistRoom();
           return;
@@ -407,6 +496,12 @@ export class HarmonyRoom {
       this.room.restorePlaybackState(backup.playbackState);
       if (backup.chat) this.room.restoreChatHistory(backup.chat);
     }
+    const savedPermission = await this.ctx.storage.get<PlaybackControlsPermissionsType>(
+      ROOM_PLAYBACK_PERMISSION_KEY,
+    );
+    if (savedPermission === "ADMIN_ONLY" || savedPermission === "EVERYONE") {
+      this.room.setPlaybackControls(savedPermission);
+    }
 
     // Restore admins first so the first-connected-client rule does not transfer
     // room ownership to an arbitrary participant after Durable Object hibernation.
@@ -457,10 +552,14 @@ export class HarmonyRoom {
     const next: RoomSocketAttachment = {
       ...previous,
       isAdmin: client?.isAdmin ?? previous.isAdmin,
+      isCreator: client?.isCreator ?? previous.isCreator,
     };
     socket.serializeAttachment(next);
     const adapter = this.adapters.get(socket);
-    if (adapter) adapter.data.isAdmin = next.isAdmin;
+    if (adapter) {
+      adapter.data.isAdmin = next.isAdmin;
+      adapter.data.isCreator = next.isCreator;
+    }
   }
 
   private sendInitialRoomState(socket: RoomSocketAdapter): void {
@@ -525,13 +624,33 @@ export class HarmonyRoom {
     });
   }
 
-  private canMutate(socket: RoomSocketAdapter): boolean {
+  private isActiveParticipant(socket: RoomSocketAdapter): boolean {
+    return this.room.getClients().some((entry) => entry.clientId === socket.data.clientId);
+  }
+
+  private isHost(socket: RoomSocketAdapter): boolean {
+    return this.room.getClients().some(
+      (entry) => entry.clientId === socket.data.clientId && entry.isCreator,
+    );
+  }
+
+  private canManageQueue(socket: RoomSocketAdapter): boolean {
+    const admin = this.room.getClients().some(
+      (entry) => entry.clientId === socket.data.clientId && entry.isAdmin,
+    );
+    if (!admin) this.sendError(socket, "Only room admins can rearrange the shared queue");
+    return admin;
+  }
+
+  private canControlPlayback(socket: RoomSocketAdapter): boolean {
     const client = this.room.getClients().find((entry) => entry.clientId === socket.data.clientId);
     const allowed = Boolean(
       client &&
         (this.room.getPlaybackControlsPermissions() === "EVERYONE" || client.isAdmin),
     );
-    if (!allowed) this.sendError(socket, "You do not have permission to control this room");
+    if (!allowed) {
+      this.sendError(socket, "Playback is restricted to room admins. Ask the host to enable everyone");
+    }
     return allowed;
   }
 
@@ -581,6 +700,10 @@ export class HarmonyRoom {
 
   private async persistRoom(): Promise<void> {
     await this.ctx.storage.put(ROOM_BACKUP_KEY, this.room.createBackup());
+    await this.ctx.storage.put(
+      ROOM_PLAYBACK_PERMISSION_KEY,
+      this.room.getPlaybackControlsPermissions(),
+    );
     for (const socket of this.ctx.getWebSockets()) {
       const attachment = socket.deserializeAttachment();
       if (attachment) this.refreshAttachment(socket, attachment);
