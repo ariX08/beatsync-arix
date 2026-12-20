@@ -52,7 +52,8 @@ jobs:
         run: bun install --frozen-lockfile
 
       - name: Test Cloudflare room request validation
-        run: bun test apps/server/src/cloudflare/*.test.ts
+        working-directory: apps/server
+        run: bun test src/cloudflare/*.test.ts
 
       - name: Type-check server package
         working-directory: apps/server
