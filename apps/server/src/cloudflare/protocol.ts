@@ -50,12 +50,26 @@ export function parseRoomJoin(searchParams: URLSearchParams): RoomJoinResult {
   return { ok: true, value: { roomId, username, clientId } };
 }
 
+/**
+ * ALLOWED_ORIGINS is an exact-origin allowlist. Missing Origin headers and an
+ * empty allowlist fail closed; browser Origin is an anti-abuse boundary, not
+ * user authentication, so creation is also protected by Turnstile and limits.
+ */
 export function isAllowedOrigin(origin: string | null, configuredOrigins?: string): boolean {
-  const allowlist = (configuredOrigins ?? "")
+  if (!origin || !configuredOrigins?.trim()) return false;
+
+  const allowlist = configuredOrigins
     .split(",")
     .map((value) => value.trim())
     .filter(Boolean);
 
-  if (allowlist.length === 0 || !origin) return true;
-  return allowlist.includes(origin);
+  if (allowlist.length === 0) return false;
+
+  try {
+    const parsed = new URL(origin);
+    if (parsed.origin !== origin || parsed.username || parsed.password) return false;
+    return allowlist.includes(parsed.origin);
+  } catch {
+    return false;
+  }
 }
