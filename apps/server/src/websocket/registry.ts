@@ -1,5 +1,6 @@
 import { ClientActionEnum } from "@beatsync/shared";
 import { handleAudioSourceLoaded } from "@/websocket/handlers/handleAudioSourceLoaded";
+import { handleAddAudioSource } from "@/websocket/handlers/handleAddAudioSource";
 import { handleDeleteAudioSources } from "@/websocket/handlers/handleDeleteAudioSources";
 import { handleLoadDefaultTracks } from "@/websocket/handlers/handleLoadDefaultTracks";
 import { handleSearchMusic } from "@/websocket/handlers/handleSearchMusic";
@@ -116,6 +117,10 @@ export const WS_REGISTRY: WebsocketRegistry = {
   [ClientActionEnum.enum.SEND_CHAT_MESSAGE]: {
     handle: handleSendChatMessage,
     description: "Send a chat message to all clients in the room",
+  },
+  [ClientActionEnum.enum.ADD_AUDIO_SOURCE]: {
+    handle: handleAddAudioSource,
+    description: "Add a track to the room queue",
   },
   [ClientActionEnum.enum.REORDER_AUDIO_SOURCES]: {
     handle: handleReorderAudioSources,
