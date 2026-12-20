@@ -10,6 +10,10 @@
       {
         "name": "ROOMS",
         "class_name": "HarmonyRoom"
+      },
+      {
+        "name": "ROOM_REGISTRY",
+        "class_name": "HarmonyRoomRegistry"
       }
     ]
   },
