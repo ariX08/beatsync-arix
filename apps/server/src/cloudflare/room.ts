@@ -7,6 +7,7 @@ import type {
 } from "@beatsync/shared";
 import {
   HARMONY_ROOM_ACTIONS,
+  isAllowedOrigin,
   parseRoomJoin,
   type RoomJoin,
 } from "./protocol";
@@ -56,6 +57,16 @@ type RoomServerAdapter = {
   publish(topic: string, message: string): void;
 };
 
+type RegistryNamespaceLike = {
+  idFromName(name: string): unknown;
+  get(id: unknown): { fetch(request: Request): Promise<Response> };
+};
+
+type RoomEnv = {
+  ALLOWED_ORIGINS?: string;
+  ROOM_REGISTRY?: RegistryNamespaceLike;
+};
+
 declare const WebSocketPair: {
   new (): { 0: HibernatableWebSocket; 1: HibernatableWebSocket };
 };
@@ -94,10 +105,11 @@ export class HarmonyRoom {
   private readonly ready: Promise<void>;
   private readonly adapters = new Map<HibernatableWebSocket, RoomSocketAdapter>();
   private readonly currentSockets = new Map<string, HibernatableWebSocket>();
+  private readonly messageRates = new Map<string, Map<string, { bucket: number; count: number }>>();
 
   constructor(
     private readonly ctx: DurableObjectStateLike,
-    private readonly env: { ALLOWED_ORIGINS?: string },
+    private readonly env: RoomEnv,
   ) {
     this.roomId = this.ctx.id.name ?? "";
     this.ready = this.ctx.blockConcurrencyWhile(async () => {
@@ -107,6 +119,10 @@ export class HarmonyRoom {
 
   async fetch(request: Request): Promise<Response> {
     await this.ready;
+
+    if (!isAllowedOrigin(request.headers.get("Origin"), this.env.ALLOWED_ORIGINS)) {
+      return jsonResponse({ error: "Origin is not allowed" }, 403);
+    }
 
     if (request.method !== "GET" || request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
       return jsonResponse({ error: "Expected a WebSocket upgrade on /ws" }, 426);
@@ -120,6 +136,11 @@ export class HarmonyRoom {
       return jsonResponse({ error: "Room routing mismatch" }, 400);
     }
     if (!this.roomId) this.roomId = join.value.roomId;
+
+    const existingSocket = this.currentSockets.get(join.value.clientId);
+    if (!existingSocket && this.currentSockets.size >= 40) {
+      return jsonResponse({ error: "This room has reached its 40-listener limit." }, 429);
+    }
 
     // Reconnecting with the same client ID replaces the previous transport.
     // RoomManager stores one live connection per client ID, so keeping both
@@ -207,6 +228,11 @@ export class HarmonyRoom {
 
     if (!parsed || typeof parsed !== "object" || !("type" in parsed) || typeof parsed.type !== "string") {
       this.sendError(adapter, "Invalid message format");
+      return;
+    }
+
+    if (!this.consumeMessageRate(adapter.data.clientId, parsed.type)) {
+      this.sendError(adapter, "You are sending room actions too quickly. Please slow down.");
       return;
     }
 
@@ -424,6 +450,7 @@ export class HarmonyRoom {
     this.adapters.delete(socket);
     if (attachment && this.currentSockets.get(attachment.clientId) === socket) {
       this.currentSockets.delete(attachment.clientId);
+      this.messageRates.delete(attachment.clientId);
       this.room.removeClient(attachment.clientId);
       this.broadcastClientChange();
       await this.persistRoom();
@@ -431,6 +458,7 @@ export class HarmonyRoom {
       const remaining = this.ctx.getWebSockets().filter((candidate) => candidate !== socket);
       if (remaining.length === 0) {
         await this.ctx.storage.setAlarm(Date.now() + ROOM_RETENTION_MS);
+        await this.updateRegistry("/empty", { roomId: this.roomId });
       }
     }
 
@@ -468,7 +496,62 @@ export class HarmonyRoom {
       // resurrect data that the retention alarm just removed.
       this.adapters.clear();
       this.currentSockets.clear();
+      this.messageRates.clear();
       this.room = this.createRoomManager();
+      await this.updateRegistry("/room/" + this.roomId, undefined, "DELETE");
+    }
+  }
+
+  private consumeMessageRate(clientId: string, action: string): boolean {
+    if (action === "NTP_REQUEST" || action === "LIVENESS_PONG") return true;
+
+    const policy: Record<string, { maximum: number; windowMs: number }> = {
+      SEND_CHAT_MESSAGE: { maximum: 10, windowMs: 60_000 },
+      ADD_AUDIO_SOURCE: { maximum: 12, windowMs: 60_000 },
+      REORDER_AUDIO_SOURCES: { maximum: 20, windowMs: 60_000 },
+      PLAY: { maximum: 30, windowMs: 60_000 },
+      PAUSE: { maximum: 30, windowMs: 60_000 },
+      SET_ADMIN: { maximum: 10, windowMs: 60_000 },
+      SET_PLAYBACK_CONTROLS: { maximum: 10, windowMs: 60_000 },
+      SYNC: { maximum: 20, windowMs: 60_000 },
+    };
+    const limit = policy[action];
+    if (!limit) return false;
+
+    const bucket = Math.floor(Date.now() / limit.windowMs);
+    let actions = this.messageRates.get(clientId);
+    if (!actions) {
+      actions = new Map();
+      this.messageRates.set(clientId, actions);
+    }
+
+    const current = actions.get(action);
+    if (current?.bucket === bucket && current.count >= limit.maximum) return false;
+    actions.set(action, {
+      bucket,
+      count: current?.bucket === bucket ? current.count + 1 : 1,
+    });
+    return true;
+  }
+
+  private async updateRegistry(
+    path: string,
+    body?: Record<string, unknown>,
+    method: "POST" | "DELETE" = "POST",
+  ): Promise<void> {
+    const namespace = this.env.ROOM_REGISTRY;
+    if (!namespace) return;
+    try {
+      const stub = namespace.get(namespace.idFromName("harmony-room-registry-v1"));
+      await stub.fetch(new Request("https://room-registry.internal" + path, {
+        method,
+        ...(body ? {
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        } : {}),
+      }));
+    } catch (error) {
+      console.error("[Cloudflare Harmony room] Registry update failed:", error);
     }
   }
 
