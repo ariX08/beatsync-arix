@@ -22,14 +22,25 @@ const S3_CONFIG = {
   SECRET_ACCESS_KEY: process.env.S3_SECRET_ACCESS_KEY!,
 };
 
-const r2Client = new S3Client({
-  region: "auto",
-  endpoint: S3_CONFIG.ENDPOINT,
-  credentials: {
-    accessKeyId: S3_CONFIG.ACCESS_KEY_ID,
-    secretAccessKey: S3_CONFIG.SECRET_ACCESS_KEY,
-  },
-});
+let r2Client: S3Client | null = null;
+
+/**
+ * Build the S3 client only when an R2-backed media/backup operation is
+ * actually requested. Harmony room mode never invokes those operations, so
+ * it does not need bucket credentials just to start the room WebSocket server.
+ */
+function getR2Client(): S3Client {
+  if (r2Client) return r2Client;
+  r2Client = new S3Client({
+    region: "auto",
+    endpoint: S3_CONFIG.ENDPOINT,
+    credentials: {
+      accessKeyId: S3_CONFIG.ACCESS_KEY_ID,
+      secretAccessKey: S3_CONFIG.SECRET_ACCESS_KEY,
+    },
+  });
+  return r2Client;
+}
 
 export interface AudioFileMetadata {
   roomId: string;
@@ -68,7 +79,7 @@ export async function generatePresignedUploadUrl(
     },
   });
 
-  return await getSignedUrl(r2Client, command, { expiresIn });
+  return await getSignedUrl(getR2Client(), command, { expiresIn });
 }
 
 /**
@@ -129,7 +140,7 @@ export async function validateAudioFileExists(audioUrl: string): Promise<boolean
       Key: key,
     });
 
-    await r2Client.send(command);
+    await getR2Client().send(command);
     return true; // File exists
   } catch {
     console.error(`Error validating audio file ${audioUrl}:`);
@@ -203,7 +214,7 @@ export async function listObjectsWithPrefix(prefix: string, options: { includeFo
       Prefix: prefix,
     });
 
-    const listResponse = await r2Client.send(listCommand);
+    const listResponse = await getR2Client().send(listCommand);
 
     if (options.includeFolders) {
       // Return all objects including folders
@@ -238,7 +249,7 @@ async function deleteBatchObjects(objects: { Key: string }[]): Promise<{ deleted
       },
     });
 
-    const deleteResponse = await r2Client.send(deleteCommand);
+    const deleteResponse = await getR2Client().send(deleteCommand);
 
     // Count successful deletions
     const batchDeletedCount = batch.length - (deleteResponse.Errors?.length ?? 0);
@@ -361,7 +372,7 @@ export async function uploadFile(filePath: string, roomId: string, fileName: str
     ContentType: file.type || "audio/mpeg", // Fallback if detection fails
   });
 
-  await r2Client.send(command);
+  await getR2Client().send(command);
 
   // Return public URL
   return getPublicAudioUrl(roomId, fileName);
@@ -389,7 +400,7 @@ export async function uploadBytes(
     ContentType: contentType,
   });
 
-  await r2Client.send(command);
+  await getR2Client().send(command);
 
   // Return public URL
   return getPublicAudioUrl(roomId, fileName);
@@ -408,7 +419,7 @@ export async function uploadJSON(key: string, data: object): Promise<void> {
     ContentType: "application/json",
   });
 
-  await r2Client.send(command);
+  await getR2Client().send(command);
 }
 
 /**
@@ -421,7 +432,7 @@ export async function downloadJSON<T = unknown>(key: string): Promise<T | null> 
       Key: key,
     });
 
-    const response = await r2Client.send(command);
+    const response = await getR2Client().send(command);
     const jsonData = await response.Body?.transformToString();
 
     if (!jsonData) {
@@ -464,7 +475,7 @@ export async function deleteObject(key: string): Promise<void> {
     Key: key,
   });
 
-  await r2Client.send(command);
+  await getR2Client().send(command);
 }
 
 /**
