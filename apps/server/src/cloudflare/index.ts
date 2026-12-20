@@ -42,7 +42,15 @@ export default {
     }
 
     if (request.method === "OPTIONS") {
-      return response({ ok: true }, 204, corsOrigin);
+      return new Response(null, {
+        status: 204,
+        headers: {
+          "Access-Control-Allow-Origin": corsOrigin,
+          "Access-Control-Allow-Methods": "GET, OPTIONS",
+          "Access-Control-Allow-Headers": "Content-Type",
+          "Cache-Control": "no-store",
+        },
+      });
     }
 
     if (url.pathname === "/health" && request.method === "GET") {
