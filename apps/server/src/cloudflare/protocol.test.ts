@@ -1,0 +1,48 @@
+import { describe, expect, it } from "bun:test";
+import {
+  HARMONY_ROOM_ACTIONS,
+  isAllowedOrigin,
+  normalizeRoomUsername,
+  parseRoomJoin,
+} from "./protocol";
+
+describe("Cloudflare room request validation", () => {
+  it("accepts the six-digit room code and client identity Harmony sends", () => {
+    expect(
+      parseRoomJoin(
+        new URLSearchParams({
+          roomId: "123456",
+          username: "Aritra",
+          clientId: "client-123",
+        }),
+      ),
+    ).toEqual({
+      ok: true,
+      value: { roomId: "123456", username: "Aritra", clientId: "client-123" },
+    });
+  });
+
+  it("rejects malformed room codes and client IDs", () => {
+    expect(parseRoomJoin(new URLSearchParams({ roomId: "12345", username: "Alex", clientId: "client-1" })).ok).toBe(false);
+    expect(parseRoomJoin(new URLSearchParams({ roomId: "123456", username: "Alex", clientId: "x".repeat(129) })).ok).toBe(false);
+  });
+
+  it("strips control characters and normalizes display names", () => {
+    expect(normalizeRoomUsername("  Alex\n  B\u0000 ")).toBe("Alex B");
+    expect(normalizeRoomUsername("A".repeat(30))).toHaveLength(24);
+  });
+
+  it("allows only the Harmony room protocol actions", () => {
+    expect(HARMONY_ROOM_ACTIONS.has("NTP_REQUEST")).toBe(true);
+    expect(HARMONY_ROOM_ACTIONS.has("PLAY")).toBe(true);
+    expect(HARMONY_ROOM_ACTIONS.has("STREAM_MUSIC")).toBe(false);
+    expect(HARMONY_ROOM_ACTIONS.has("SET_GLOBAL_VOLUME")).toBe(false);
+  });
+
+  it("supports an optional exact-origin allowlist", () => {
+    expect(isAllowedOrigin("https://auralmusic.vercel.app", "")).toBe(true);
+    expect(isAllowedOrigin("https://auralmusic.vercel.app", "https://auralmusic.vercel.app")).toBe(true);
+    expect(isAllowedOrigin("https://evil.example", "https://auralmusic.vercel.app")).toBe(false);
+    expect(isAllowedOrigin(null, "https://auralmusic.vercel.app")).toBe(true);
+  });
+});
