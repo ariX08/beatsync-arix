@@ -168,8 +168,17 @@ describe("Cloudflare Harmony Worker", () => {
       { headers: { Origin: "https://evil.example", Upgrade: "websocket" } },
     );
 
-    expect((await worker.fetch(missingOrigin, env as never)).status).toBe(403);
-    expect((await worker.fetch(untrustedOrigin, env as never)).status).toBe(403);
+    const missingResponse = await worker.fetch(missingOrigin, env as never);
+    const untrustedResponse = await worker.fetch(untrustedOrigin, env as never);
+    const untrustedBody = await untrustedResponse.json();
+
+    expect(missingResponse.status).toBe(403);
+    expect(untrustedResponse.status).toBe(403);
+    expect(untrustedResponse.headers.get("Access-Control-Allow-Origin")).toBe("https://evil.example");
+    expect(untrustedBody).toMatchObject({
+      error: "ORIGIN_NOT_ALLOWED",
+      message: expect.stringContaining("ALLOWED_ORIGINS"),
+    });
     expect(routed).toHaveLength(0);
   });
 
