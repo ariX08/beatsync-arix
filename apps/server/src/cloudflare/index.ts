@@ -28,6 +28,41 @@ function response(data: unknown, status = 200, origin?: string | null): Response
   return new Response(JSON.stringify(data), { status, headers });
 }
 
+function originRejected(origin: string | null): Response {
+  const headers = new Headers({
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store",
+  });
+
+  // This response contains no room data. Echoing a syntactically valid caller
+  // origin only lets the frontend read the explicit 403 instead of receiving
+  // the browser's opaque "Failed to fetch" CORS error.
+  if (origin) {
+    try {
+      const parsed = new URL(origin);
+      if (
+        parsed.origin === origin &&
+        (parsed.protocol === "https:" || parsed.protocol === "http:") &&
+        !parsed.username &&
+        !parsed.password
+      ) {
+        headers.set("Access-Control-Allow-Origin", origin);
+        headers.set("Vary", "Origin");
+      }
+    } catch {
+      // Invalid Origin remains a plain 403 without cross-origin access.
+    }
+  }
+
+  return new Response(
+    JSON.stringify({
+      error: "ORIGIN_NOT_ALLOWED",
+      message: "This website origin is not allowed by the room server. Add the exact website origin to ALLOWED_ORIGINS and redeploy the Worker.",
+    }),
+    { status: 403, headers },
+  );
+}
+
 function registry(env: Env, path: string, init?: RequestInit): Promise<Response> {
   const id = env.ROOM_REGISTRY.idFromName("harmony-room-registry-v1");
   const stub = env.ROOM_REGISTRY.get(id);
@@ -49,8 +84,8 @@ async function verifyTurnstile(
   const form = new URLSearchParams({
     secret,
     response: token,
-    remoteip: ip,
   });
+  if (ip !== "unknown") form.set("remoteip", ip);
 
   try {
     const result = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
@@ -89,7 +124,7 @@ export default {
     }
 
     if (!isAllowedOrigin(origin, env.ALLOWED_ORIGINS)) {
-      return response({ error: "Origin is not allowed or ALLOWED_ORIGINS is not configured" }, 403);
+      return originRejected(origin);
     }
 
     if (request.method === "OPTIONS") {
