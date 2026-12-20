@@ -1,8 +1,14 @@
 import { readFileSync, readdirSync } from "fs";
 import { resolve } from "path";
 
-// ── Flag & Config ──────────────────────────────────────────────
+// ── Feature modes ──────────────────────────────────────────────
 export const IS_DEMO_MODE = process.env.DEMO === "1";
+/**
+ * Harmony mode keeps BeatSync's existing room, permission, chat and timing
+ * managers, but disables all media/provider/storage routes. Music is played
+ * directly by each Harmony client's existing YouTube IFrame player.
+ */
+export const IS_HARMONY_MODE = process.env.HARMONY_MODE === "1";
 export const DEMO_ROOM_ID = "000000";
 
 const AUDIO_DIR = resolve(process.env.DEMO_AUDIO_DIR ?? "./demo-audio");

@@ -263,4 +263,36 @@ describe("reorderAudioSource", () => {
     // Original order should be unchanged
     expect(room.getAudioSources()).toHaveLength(2);
   });
+
+  it("accepts a complete Harmony YouTube queue without an audio-file length match", () => {
+    const room = new RoomManager(ROOM_ID);
+    const queue = [{ url: "aural:track-one" }, { url: "aural:track-two" }];
+
+    const result = room.reorderAudioSource(queue);
+
+    expect(result).toBeUndefined();
+    expect(room.getAudioSources()).toEqual(queue);
+  });
+
+  it("allows a Harmony queue to be cleared", () => {
+    const room = new RoomManager(ROOM_ID);
+    room.reorderAudioSource([{ url: "aural:track-one" }]);
+
+    const result = room.reorderAudioSource([]);
+
+    expect(result).toBeUndefined();
+    expect(room.getAudioSources()).toEqual([]);
+  });
+
+  it("rejects duplicate and oversized Harmony queue entries", () => {
+    const room = new RoomManager(ROOM_ID);
+    const duplicate = room.reorderAudioSource([{ url: "aural:same" }, { url: "aural:same" }]);
+    const oversized = room.reorderAudioSource(
+      Array.from({ length: 101 }, (_, index) => ({ url: `aural:track-${index}` }))
+    );
+
+    expect(duplicate).toBeInstanceOf(Error);
+    expect(oversized).toBeInstanceOf(Error);
+    expect(room.getAudioSources()).toEqual([]);
+  });
 });

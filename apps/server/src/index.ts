@@ -1,4 +1,4 @@
-import { ADMIN_SECRET, IS_DEMO_MODE } from "@/demo";
+import { ADMIN_SECRET, IS_DEMO_MODE, IS_HARMONY_MODE } from "@/demo";
 import { BackupManager } from "@/managers/BackupManager";
 import { getActiveRooms } from "@/routes/active";
 import { handleGetDefaultAudio } from "@/routes/default";
@@ -29,8 +29,11 @@ const server = Bun.serve<WSData>({
     let response: Response;
 
     try {
-      // Demo mode: serve local audio files
-      if (IS_DEMO_MODE && url.pathname.startsWith("/audio/")) {
+      // Harmony uses this server only for room coordination. No media, upload,
+      // provider, discovery or backup endpoints are exposed in this mode.
+      if (IS_HARMONY_MODE && !["/", "/ws", "/health"].includes(url.pathname)) {
+        response = errorResponse("This endpoint is disabled in Harmony room mode", 404);
+      } else if (IS_DEMO_MODE && url.pathname.startsWith("/audio/")) {
         response = handleServeAudio(url.pathname);
       } else {
         switch (url.pathname) {
@@ -113,12 +116,17 @@ const server = Bun.serve<WSData>({
 });
 
 console.log(`HTTP listening on http://${server.hostname}:${server.port}`);
+if (IS_HARMONY_MODE) {
+  console.log("🎵 Harmony room mode enabled: WebSocket room coordination only; media and storage routes are disabled.");
+}
 
 if (IS_DEMO_MODE) {
   console.log(`🔑 Admin secret: ${ADMIN_SECRET}`);
 }
 
-if (!IS_DEMO_MODE) {
+// Harmony rooms are intentionally ephemeral. They live in the existing
+// GlobalManager/RoomManager process and require no R2 backups or media storage.
+if (!IS_DEMO_MODE && !IS_HARMONY_MODE) {
   // Restore state from backup on startup
   BackupManager.restoreState().catch((error) => {
     console.error("Failed to restore state on startup:", error);
@@ -139,7 +147,7 @@ const shutdown = async () => {
   console.log("\n⚠️ Shutting down...");
 
   void server.stop(); // Stop accepting new connections
-  if (!IS_DEMO_MODE) {
+  if (!IS_DEMO_MODE && !IS_HARMONY_MODE) {
     await BackupManager.backupState(); // Save state
   }
 

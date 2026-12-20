@@ -1,18 +1,23 @@
 import type { ExtractWSRequestFrom } from "@beatsync/shared";
-import { IS_DEMO_MODE } from "@/demo";
+import { IS_DEMO_MODE, IS_HARMONY_MODE } from "@/demo";
 import { requireCanMutate } from "@/websocket/middlewares";
 import type { HandlerFunction } from "@/websocket/types";
 
 export const handlePlay: HandlerFunction<ExtractWSRequestFrom["PLAY"]> = ({ ws, message, server }) => {
   const { room } = requireCanMutate(ws);
 
-  if (IS_DEMO_MODE) {
-    // Skip audio loading coordination — audio is pre-cached on clients.
-    // Broadcast play immediately to avoid 3s timeout dead air on stage.
+  if (IS_DEMO_MODE || (IS_HARMONY_MODE && message.audioSource.startsWith("aural:"))) {
+    // Harmony clients own playback through their YouTube IFrame. The server
+    // only schedules and broadcasts the command; it never loads or relays audio.
     room.executeImmediatePlay(message, server);
-  } else {
-    // Initiate audio loading for all clients
-    // The play will be executed after all clients load or timeout
-    room.initiateAudioSourceLoad(message, ws.data.clientId, server);
+    return;
   }
+
+  if (IS_HARMONY_MODE) {
+    console.warn(`Rejected non-Harmony source in Harmony room mode: ${message.audioSource}`);
+    return;
+  }
+
+  // Existing BeatSync mode waits for every client to load the source before play.
+  room.initiateAudioSourceLoad(message, ws.data.clientId, server);
 };

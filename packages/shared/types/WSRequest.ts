@@ -149,7 +149,7 @@ export const AudioSourceLoadedSchema = z.object({
 
 export const ReorderAudioSourcesSchema = z.object({
   type: z.literal(ClientActionEnum.enum.REORDER_AUDIO_SOURCES),
-  reorderedAudioSources: z.array(AudioSourceSchema).min(1),
+  reorderedAudioSources: z.array(AudioSourceSchema),
 });
 
 export const SetMetronomeSchema = z.object({

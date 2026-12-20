@@ -1,5 +1,5 @@
 import { calculateScheduleTimeMs, DEFAULT_CLIENT_RTT_MS } from "@/config";
-import { IS_DEMO_MODE } from "@/demo";
+import { IS_DEMO_MODE, IS_HARMONY_MODE } from "@/demo";
 import { deleteObjectsWithPrefix } from "@/lib/r2";
 import { ChatManager } from "@/managers/ChatManager";
 import { calculateGainFromDistanceToSource } from "@/spatial";
@@ -1049,7 +1049,7 @@ export class RoomManager {
     this.stopSpatialAudio();
     this.stopHeartbeatChecking();
 
-    if (!IS_DEMO_MODE) {
+    if (!IS_DEMO_MODE && !IS_HARMONY_MODE) {
       try {
         const result = await deleteObjectsWithPrefix(`room-${this.roomId}`);
         console.log(`✅ Room ${this.roomId} objects deleted: ${result.deletedCount}`);
@@ -1194,6 +1194,26 @@ export class RoomManager {
   }
 
   reorderAudioSource(newOrder: AudioSourceType[]): void | Error {
+    // Harmony sends opaque aural: references instead of file URLs. In that
+    // mode REORDER_AUDIO_SOURCES is also the room's full shared-queue update.
+    // Only this explicit namespace can replace the queue length; normal
+    // BeatSync clients retain the original reorder-only behavior.
+    const isHarmonyQueue =
+      newOrder.every((source) => source.url.startsWith("aural:")) &&
+      (newOrder.length > 0 || this.audioSources.every((source) => source.url.startsWith("aural:")));
+
+    if (isHarmonyQueue) {
+      if (newOrder.length > 100) {
+        return new Error("Harmony room queues are limited to 100 entries");
+      }
+      const urls = newOrder.map((source) => source.url);
+      if (new Set(urls).size !== urls.length) {
+        return new Error("Harmony room queues cannot contain duplicate entries");
+      }
+      this.audioSources = newOrder;
+      return;
+    }
+
     if (newOrder.length !== this.audioSources.length) {
       console.warn(`Attempted to reorder audio sources with mismatched length in room ${this.roomId}`);
       return new Error(`Mismatched audio sources length`);
