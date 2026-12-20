@@ -137,6 +137,14 @@ export class HarmonyRoom {
     }
     if (!this.roomId) this.roomId = join.value.roomId;
 
+    const hostAuthorization = await this.authorizeJoin(
+      join.value.roomId,
+      url.searchParams.get("hostToken") ?? "",
+    );
+    if (!hostAuthorization.allowed) {
+      return jsonResponse({ error: "This room is not open yet. Only its creator can claim the host connection." }, 403);
+    }
+
     const existingSocket = this.currentSockets.get(join.value.clientId);
     if (!existingSocket && this.currentSockets.size >= 40) {
       return jsonResponse({ error: "This room has reached its 40-listener limit." }, 429);
@@ -154,9 +162,8 @@ export class HarmonyRoom {
       }
     }
 
-    // Keep the room owner stable across Worker restarts and periods when every
-    // listener has disconnected. Migrate existing rooms by preserving their
-    // original first admin as the host when no explicit owner key exists.
+    // The pending room's one-time host capability is validated by the
+    // registry. A guessed room code cannot claim first-connection ownership.
     let hostClientId = await this.ctx.storage.get<string>(ROOM_HOST_CLIENT_KEY);
     if (!hostClientId) {
       const backup = await this.ctx.storage.get<RoomBackupType>(ROOM_BACKUP_KEY);
@@ -164,11 +171,14 @@ export class HarmonyRoom {
         backup?.clientDatas.find((entry) => entry.isCreator) ??
         backup?.clientDatas.find((entry) => entry.isAdmin);
       hostClientId = legacyHost?.clientId ??
-        (this.ctx.getWebSockets().length === 0 ? join.value.clientId : undefined);
-      if (hostClientId) {
-        this.room.setCreator(hostClientId);
-        await this.ctx.storage.put(ROOM_HOST_CLIENT_KEY, hostClientId);
+        (hostAuthorization.creator && this.ctx.getWebSockets().length === 0
+          ? join.value.clientId
+          : undefined);
+      if (!hostClientId) {
+        return jsonResponse({ error: "Room creator has not connected yet." }, 403);
       }
+      this.room.setCreator(hostClientId);
+      await this.ctx.storage.put(ROOM_HOST_CLIENT_KEY, hostClientId);
     }
     const isCreator = hostClientId === join.value.clientId;
 
@@ -499,6 +509,27 @@ export class HarmonyRoom {
       this.messageRates.clear();
       this.room = this.createRoomManager();
       await this.updateRegistry("/room/" + this.roomId, undefined, "DELETE");
+    }
+  }
+
+  private async authorizeJoin(roomId: string, hostToken: string): Promise<{ allowed: boolean; creator: boolean }> {
+    const namespace = this.env.ROOM_REGISTRY;
+    if (!namespace) return { allowed: false, creator: false };
+    try {
+      const stub = namespace.get(namespace.idFromName("harmony-room-registry-v1"));
+      const response = await stub.fetch(new Request("https://room-registry.internal/authorize-join", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ roomId, hostToken }),
+      }));
+      const result = await response.json() as { allowed?: boolean; creator?: boolean };
+      return {
+        allowed: response.ok && result.allowed === true,
+        creator: response.ok && result.creator === true,
+      };
+    } catch (error) {
+      console.error("[Cloudflare Harmony room] Host authorization failed:", error);
+      return { allowed: false, creator: false };
     }
   }
 
