@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+import { WSRequestSchema } from "@beatsync/shared";
 import {
   HARMONY_ROOM_ACTIONS,
   isAllowedOrigin,
@@ -35,8 +36,33 @@ describe("Cloudflare room request validation", () => {
   it("allows only the Harmony room protocol actions", () => {
     expect(HARMONY_ROOM_ACTIONS.has("NTP_REQUEST")).toBe(true);
     expect(HARMONY_ROOM_ACTIONS.has("PLAY")).toBe(true);
+    expect(HARMONY_ROOM_ACTIONS.has("ADD_AUDIO_SOURCE")).toBe(true);
+    expect(HARMONY_ROOM_ACTIONS.has("SET_ADMIN")).toBe(true);
+    expect(HARMONY_ROOM_ACTIONS.has("SET_PLAYBACK_CONTROLS")).toBe(true);
     expect(HARMONY_ROOM_ACTIONS.has("STREAM_MUSIC")).toBe(false);
     expect(HARMONY_ROOM_ACTIONS.has("SET_GLOBAL_VOLUME")).toBe(false);
+  });
+
+  it("validates the add-song and host permission packets", () => {
+    expect(
+      WSRequestSchema.safeParse({
+        type: "ADD_AUDIO_SOURCE",
+        source: { url: "aural:opaque-track-reference" },
+      }).success,
+    ).toBe(true);
+    expect(
+      WSRequestSchema.safeParse({
+        type: "SET_ADMIN",
+        clientId: "listener-2",
+        isAdmin: true,
+      }).success,
+    ).toBe(true);
+    expect(
+      WSRequestSchema.safeParse({
+        type: "SET_PLAYBACK_CONTROLS",
+        permissions: "EVERYONE",
+      }).success,
+    ).toBe(true);
   });
 
   it("supports an optional exact-origin allowlist", () => {
