@@ -43,6 +43,31 @@ function createRoomWithClients(count: number): { room: RoomManager; sockets: Ser
   return { room, sockets };
 }
 
+describe("Harmony room roles", () => {
+  it("keeps the explicitly assigned host as admin without promoting another first listener", () => {
+    const room = new RoomManager(ROOM_ID, undefined, undefined, { harmonyMode: true });
+    const host = createMockWs({ clientId: "host" });
+    (host.data as WSData).isCreator = true;
+    const listener = createMockWs({ clientId: "listener" });
+
+    room.addClient(host);
+    room.addClient(listener);
+
+    expect(room.getClient("host")?.isAdmin).toBe(true);
+    expect(room.getClient("host")?.isCreator).toBe(true);
+    expect(room.getClient("listener")?.isAdmin).toBe(false);
+    expect(room.getPlaybackControlsPermissions()).toBe("ADMIN_ONLY");
+
+    room.setAdmin({ targetClientId: "listener", isAdmin: true });
+    expect(room.getClient("listener")?.isAdmin).toBe(true);
+    room.setAdmin({ targetClientId: "listener", isAdmin: false });
+    expect(room.getClient("listener")?.isAdmin).toBe(false);
+
+    room.setPlaybackControls("EVERYONE");
+    expect(room.getPlaybackControlsPermissions()).toBe("EVERYONE");
+  });
+});
+
 describe("processNTPRequestFrom", () => {
   it("should update lastNtpResponse timestamp", () => {
     const { room } = createRoomWithClients(1);
