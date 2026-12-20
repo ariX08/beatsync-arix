@@ -115,11 +115,6 @@ export class HarmonyRoom {
     }
     if (!this.roomId) this.roomId = join.value.roomId;
 
-    // Remove the empty-room retention alarm only when it exists.
-    if ((await this.ctx.storage.getAlarm()) !== null) {
-      await this.ctx.storage.deleteAlarm();
-    }
-
     // Reconnecting with the same client ID replaces the previous transport.
     // RoomManager stores one live connection per client ID, so keeping both
     // sockets would otherwise leave a stale connection receiving broadcasts.
@@ -147,6 +142,14 @@ export class HarmonyRoom {
     const adapter = this.createAdapter(server, attachment);
     this.room.addClient(adapter as unknown as Parameters<RoomManager["addClient"]>[0]);
     this.currentSockets.set(join.value.clientId, server);
+
+    // Cancel retention only after the new socket is registered. This ordering
+    // prevents a racing old-socket close event from leaving a 24-hour alarm
+    // behind while the room is active and should be allowed to hibernate.
+    if ((await this.ctx.storage.getAlarm()) !== null) {
+      await this.ctx.storage.deleteAlarm();
+    }
+
     this.refreshAttachment(server, attachment);
     this.sendInitialRoomState(adapter);
     this.broadcastClientChange();
