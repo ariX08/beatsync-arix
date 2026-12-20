@@ -1,58 +1,188 @@
-# Harmony room server mode
+# Harmony room server on Cloudflare
 
-This is a server-only integration. The Next.js app in `apps/client` is not
-needed for Harmony.
+Harmony has a native listening-room UI and continues to play music through its
+existing YouTube IFrame player. This package deploys only the room-coordination
+service. The BeatSync Next.js client and its music-provider / upload pipeline
+are not deployed.
 
-## What runs
+## Architecture
 
-- BeatSync `apps/server`: existing room membership, participant presence,
-  admin permissions, chat, NTP probes, scheduled play/pause and late-join sync.
-- Harmony Hub: room UI, shared queue metadata and playback through its existing
-  YouTube IFrame player.
+- The Worker accepts `/health` and `/ws`.
+- Each six-digit room code is routed to one named Durable Object.
+- That Durable Object uses Cloudflare's hibernatable WebSocket API. Its sockets
+  stay connected while the object is evicted from memory during idle periods.
+- The existing BeatSync `RoomManager` continues to own queue validation,
+  room permissions, chat history and scheduled playback state.
+- The room backup is stored in the Durable Object's SQLite-backed storage and
+  rehydrated after hibernation. Active WebSockets are reattached from their
+  serialized connection attachments.
+- Harmony performs initial clock calibration when joining, then sends steady
+  NTP probes only while playback is active. A paused room becomes eligible
+  for Durable Object hibernation after the initial calibration.
 
-The BeatSync server sends only room state and playback commands. It does not
-download, store, proxy or stream music in this mode.
+No Bun server, Render service, VM, R2 bucket, music provider, upload endpoint
+or media storage is required for this deployment.
 
-## Deployment
+## Deploy from a terminal
 
-Deploy the existing BeatSync server (root Dockerfile) to a host that supports
-Bun and long-lived WebSockets. Keep a single server process/instance because
-the existing `GlobalManager` stores live rooms in process memory.
+Requirements: a Cloudflare account, Node.js 22 or newer, and access to this
+repository. Wrangler is pinned in the commands below so the deployment is
+repeatable.
 
-Set:
+1. Open a terminal at the repository root.
+2. Log in to Cloudflare:
 
-```env
-HARMONY_MODE=1
-DEMO=0
+   ```sh
+   npx --yes wrangler@4.176.0 login
+   ```
+
+3. Move into the server package:
+
+   ```sh
+   cd apps/server
+   ```
+
+4. Run a local Worker preview:
+
+   ```sh
+   npx --yes wrangler@4.176.0 dev --config wrangler.jsonc
+   ```
+
+   Wrangler creates a local Durable Object simulation. Test
+   `http://localhost:8787/health` before publishing.
+
+5. Deploy:
+
+   ```sh
+   npx --yes wrangler@4.176.0 deploy --config wrangler.jsonc
+   ```
+
+   The first deployment applies the `v1` SQLite Durable Object migration.
+   Keep the migration tag and class history in the config for future upgrades.
+
+6. Verify the deployed health endpoint:
+
+   ```text
+   https://beatsync-harmony-rooms.<your-workers-subdomain>.workers.dev/health
+   ```
+
+   It should return JSON with `ok: true` and
+   `runtime: "cloudflare-durable-objects"`.
+
+7. The production WebSocket URL is:
+
+   ```text
+   wss://beatsync-harmony-rooms.<your-workers-subdomain>.workers.dev/ws
+   ```
+
+## Deploy using GitHub Actions
+
+The repository includes `.github/workflows/cloudflare-rooms.yml`.
+
+1. In Cloudflare, create an API token with permission to deploy Workers and
+   manage the account's Durable Objects. Use the narrowest permissions that
+   allow Worker deployments and Durable Object namespace migrations.
+2. In GitHub, open **Settings → Secrets and variables → Actions**.
+3. Add repository secrets named `CLOUDFLARE_API_TOKEN` and
+   `CLOUDFLARE_ACCOUNT_ID`.
+4. Open **Actions → Cloudflare Harmony Rooms → Run workflow**.
+5. Select `feat/harmony-youtube-room-mode` and run the workflow.
+
+The verification job runs on pushes and pull requests. The deploy job runs
+only when the workflow is manually dispatched.
+
+## Optional origin allowlist
+
+By default, the Worker accepts browser origins so that Vercel preview URLs can
+be tested without editing the Worker for every preview deployment. For a
+production deployment, set the Worker variable `ALLOWED_ORIGINS` to a
+comma-separated list of exact browser origins, for example:
+
+```text
+https://auralmusic.vercel.app
 ```
 
-No `apps/client` deployment, `PROVIDER_URL`, R2 bucket, S3 credentials or
-music-upload configuration is required. Expose port `8080` and route
-WebSockets to `/ws`.
+Set it in **Cloudflare Dashboard → Workers & Pages → beatsync-harmony-rooms →
+Settings → Variables and Secrets**. Include any production custom domain and
+the specific Vercel preview origin you are testing. Do not include URL paths
+or trailing slashes. Leave the variable unset only when you intentionally
+want to permit all origins.
 
-Configure Harmony with the public WebSocket endpoint:
+The current room protocol uses six-digit room codes and generated client IDs;
+it does not implement account authentication. Treat room codes as shareable
+access links, not as private accounts or a security boundary.
+
+## Connect Harmony
+
+In the Harmony Hub Vercel project, open **Settings → Environment Variables**.
+
+Add this variable for the environment you are testing:
 
 ```env
-VITE_BEATSYNC_WS_URL=wss://rooms.example.com/ws
+VITE_BEATSYNC_WS_URL=wss://beatsync-harmony-rooms.<your-workers-subdomain>.workers.dev/ws
 ```
 
-For local development, use `ws://localhost:8080/ws`.
+Select Preview while testing the Harmony PR deployment. Add the same variable
+to Production when you are ready to publish the room feature. Save and
+redeploy Harmony because Vite embeds `VITE_*` values at build time.
 
-## Protocol
+Do not set `HARMONY_MODE`, `DEMO`, `PORT`, `PROVIDER_URL` or R2/S3
+credentials in Cloudflare. Those variables belong to the previous Bun-hosted
+server path and are not used by this Worker.
 
-Harmony queue entries are normal BeatSync `AudioSourceType` objects whose
-`url` contains an opaque `aural:` metadata token. The server stores and
-broadcasts these tokens without fetching them. The existing `PLAY`,
-`PAUSE`, `SYNC`, `NTP_REQUEST`, `REORDER_AUDIO_SOURCES`, chat and presence
-messages remain the transport contract.
+## Test the complete flow
 
-In Harmony mode, `PLAY` skips BeatSync's audio-load barrier and immediately
-uses the existing room scheduler. Each Harmony client decodes the queue
-metadata and schedules its own YouTube IFrame. The queue is limited to 100
-entries and is ephemeral.
+1. Open the Harmony preview and visit `/rooms`.
+2. Create a room. The first connected participant receives host permissions.
+3. Open the same six-digit room code in another browser profile or device.
+4. Confirm both participants appear and chat messages are shared.
+5. Add YouTube-supported tracks to the shared queue.
+6. Start playback from the host and verify the second device schedules the
+   same track. Test pause, seek, queue changes and a late join.
+7. Pause playback and leave both room tabs connected. After the initial NTP
+   calibration completes, the client stops its steady NTP messages. The
+   Durable Object should become eligible to hibernate while its WebSockets
+   remain connected. Send a chat message or resume playback to wake it.
 
-## Limitations
+YouTube may require a user gesture in each browser before playback can start.
+That is a browser autoplay restriction, not a room-server failure.
 
-Room state is in memory. A server restart clears active rooms, and multiple
-independent server instances would not share rooms. Do not horizontally scale
-this server without adding shared room routing/state.
+## Operational notes
+
+- A room is isolated to one Durable Object, so different room codes do not
+  share process memory or broadcast traffic.
+- Queue, chat, participant identity/admin flags and playback state are saved
+  to Durable Object storage after state-changing actions and restored when the
+  object wakes.
+- A fully empty room is retained for up to 24 hours after its last socket
+  closes, then the alarm removes its stored snapshot. Rejoining before that
+  cleanup reuses the same room state.
+- Hibernation discards in-memory state, not the durable room snapshot or
+  healthy WebSocket connections. Cloudflare documents that hibernation does
+  not accrue billable duration while the object is eligible and hibernated.
+- The Free plan includes 100,000 Durable Object requests per day and 13,000
+  GB-seconds per day; usage beyond the included allowance is billed according
+  to Cloudflare's current pricing. A connected client sends two NTP messages
+  per 2.5-second synchronization interval while playing, so keep an eye on
+  request usage if rooms become busy.
+- Server-side liveness timer reaping is intentionally disabled in this
+  runtime because timer callbacks prevent hibernation. Cloudflare delivers
+  close/error events for disconnected sockets; browser clients reconnect with
+  exponential backoff.
+- This implementation deliberately keeps the existing BeatSync room protocol
+  and room engine. It does not add media streaming or copy YouTube audio to
+  Cloudflare.
+
+## Local development
+
+From `apps/server`:
+
+```sh
+npx --yes wrangler@4.176.0 dev --config wrangler.jsonc
+```
+
+For the Harmony frontend, use:
+
+```env
+VITE_BEATSYNC_WS_URL=ws://localhost:8787/ws
+```
