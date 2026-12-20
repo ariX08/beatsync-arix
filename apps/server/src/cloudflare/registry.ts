@@ -4,6 +4,7 @@ type RoomRecord = {
   state: "pending" | "active" | "empty";
   createdAt: number;
   expiresAt: number | null;
+  hostTokenHash: string | null;
 };
 
 type StorageTransactionLike = {
@@ -57,6 +58,17 @@ async function hashAddress(value: string): Promise<string> {
   ).join("");
 }
 
+function generateHostToken(): string {
+  const bytes = new Uint8Array(32);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+async function hashHostToken(value: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
 function generateRoomCode(): string {
   const value = new Uint32Array(1);
   crypto.getRandomValues(value);
@@ -106,10 +118,10 @@ export class HarmonyRoomRegistry {
     }
 
     if (request.method === "POST" && url.pathname === "/create") {
-      const room = await this.createRoom();
-      if (!room) return json({ error: "Could not allocate a room code. Try again." }, 503);
-      await this.scheduleCleanup(room.expiresAt!);
-      return json({ roomId: room.roomId, expiresAt: room.expiresAt });
+      const created = await this.createRoom();
+      if (!created) return json({ error: "Could not allocate a room code. Try again." }, 503);
+      await this.scheduleCleanup(created.room.expiresAt!);
+      return json({ roomId: created.room.roomId, hostToken: created.hostToken, expiresAt: created.room.expiresAt });
     }
 
     if (request.method === "GET" && url.pathname === "/exists") {
@@ -133,10 +145,33 @@ export class HarmonyRoomRegistry {
         if (room) await this.state.storage.delete(ROOM_PREFIX + roomId);
         return json({ activated: false }, 404);
       }
+    if (request.method === "POST" && url.pathname === "/authorize-join") {
+      const body = await readJson(request);
+      const roomId = String(body.roomId ?? "");
+      const hostToken = typeof body.hostToken === "string" ? body.hostToken : "";
+      if (!/^\d{6}$/.test(roomId)) return json({ allowed: false }, 400);
+
+      const room = await this.state.storage.get<RoomRecord>(ROOM_PREFIX + roomId);
+      if (!room) return json({ allowed: false }, 404);
+      if (room.expiresAt !== null && room.expiresAt <= Date.now()) {
+        await this.state.storage.delete(ROOM_PREFIX + roomId);
+        return json({ allowed: false }, 404);
+      }
+
+      if (room.state !== "pending") return json({ allowed: true, creator: false });
+      if (!hostToken || !room.hostTokenHash) return json({ allowed: false }, 403);
+      const suppliedHash = await hashHostToken(hostToken);
+      return json({
+        allowed: suppliedHash === room.hostTokenHash,
+        creator: suppliedHash === room.hostTokenHash,
+      }, suppliedHash === room.hostTokenHash ? 200 : 403);
+    }
+
       await this.state.storage.put(ROOM_PREFIX + roomId, {
         ...room,
         state: "active",
         expiresAt: null,
+        hostTokenHash: null,
       } satisfies RoomRecord);
       return json({ activated: true });
     }
@@ -206,24 +241,28 @@ export class HarmonyRoomRegistry {
     });
   }
 
-  private async createRoom(): Promise<RoomRecord | null> {
+  private async createRoom(): Promise<{ room: RoomRecord; hostToken: string } | null> {
     const now = Date.now();
-    return this.state.storage.transaction(async (transaction) => {
+    const hostToken = generateHostToken();
+    const hostTokenHash = await hashHostToken(hostToken);
+    const room = await this.state.storage.transaction(async (transaction) => {
       for (let attempt = 0; attempt < 32; attempt += 1) {
         const roomId = generateRoomCode();
         const key = ROOM_PREFIX + roomId;
         if (await transaction.get<RoomRecord>(key)) continue;
-        const room: RoomRecord = {
+        const record: RoomRecord = {
           roomId,
           state: "pending",
           createdAt: now,
           expiresAt: now + PENDING_ROOM_TTL_MS,
+          hostTokenHash,
         };
-        await transaction.put(key, room);
-        return room;
+        await transaction.put(key, record);
+        return record;
       }
       return null;
     });
+    return room ? { room, hostToken } : null;
   }
 
   private async scheduleCleanup(expiresAt: number): Promise<void> {
