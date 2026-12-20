@@ -136,15 +136,6 @@ export class HarmonyRoomRegistry {
       return json({ exists: true, state: room.state });
     }
 
-    if (request.method === "POST" && url.pathname === "/activate") {
-      const body = await readJson(request);
-      const roomId = String(body.roomId ?? "");
-      if (!/^\d{6}$/.test(roomId)) return json({ activated: false }, 400);
-      const room = await this.state.storage.get<RoomRecord>(ROOM_PREFIX + roomId);
-      if (!room || (room.expiresAt !== null && room.expiresAt <= Date.now())) {
-        if (room) await this.state.storage.delete(ROOM_PREFIX + roomId);
-        return json({ activated: false }, 404);
-      }
     if (request.method === "POST" && url.pathname === "/authorize-join") {
       const body = await readJson(request);
       const roomId = String(body.roomId ?? "");
@@ -161,12 +152,19 @@ export class HarmonyRoomRegistry {
       if (room.state !== "pending") return json({ allowed: true, creator: false });
       if (!hostToken || !room.hostTokenHash) return json({ allowed: false }, 403);
       const suppliedHash = await hashHostToken(hostToken);
-      return json({
-        allowed: suppliedHash === room.hostTokenHash,
-        creator: suppliedHash === room.hostTokenHash,
-      }, suppliedHash === room.hostTokenHash ? 200 : 403);
+      const isCreator = suppliedHash === room.hostTokenHash;
+      return json({ allowed: isCreator, creator: isCreator }, isCreator ? 200 : 403);
     }
 
+    if (request.method === "POST" && url.pathname === "/activate") {
+      const body = await readJson(request);
+      const roomId = String(body.roomId ?? "");
+      if (!/^\d{6}$/.test(roomId)) return json({ activated: false }, 400);
+      const room = await this.state.storage.get<RoomRecord>(ROOM_PREFIX + roomId);
+      if (!room || (room.expiresAt !== null && room.expiresAt <= Date.now())) {
+        if (room) await this.state.storage.delete(ROOM_PREFIX + roomId);
+        return json({ activated: false }, 404);
+      }
       await this.state.storage.put(ROOM_PREFIX + roomId, {
         ...room,
         state: "active",
