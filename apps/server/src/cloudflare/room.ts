@@ -349,7 +349,20 @@ export class HarmonyRoom {
     await this.ready;
     if (this.ctx.getWebSockets().length === 0) {
       await this.ctx.storage.delete(ROOM_BACKUP_KEY);
+      // The object may still be resident immediately after the alarm. Reset
+      // its in-memory manager too, otherwise a rejoin before eviction could
+      // resurrect data that the retention alarm just removed.
+      this.adapters.clear();
+      this.currentSockets.clear();
+      this.room = this.createRoomManager();
     }
+  }
+
+  private createRoomManager(): RoomManager {
+    return new RoomManager(this.roomId, undefined, undefined, {
+      harmonyMode: true,
+      heartbeatChecks: false,
+    });
   }
 
   private async hydrateRoom(): Promise<void> {
@@ -365,10 +378,7 @@ export class HarmonyRoom {
       throw new Error("Cloudflare Durable Object must be addressed with idFromName(roomId)");
     }
 
-    this.room = new RoomManager(this.roomId, undefined, undefined, {
-      harmonyMode: true,
-      heartbeatChecks: false,
-    });
+    this.room = this.createRoomManager();
 
     const backup = await this.ctx.storage.get<RoomBackupType>(ROOM_BACKUP_KEY);
     if (backup) {
