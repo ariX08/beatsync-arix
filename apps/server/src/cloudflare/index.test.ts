@@ -219,6 +219,40 @@ describe("Cloudflare Harmony Worker", () => {
     expect(await response.text()).toBe("");
   });
 
+  it("lets a foreign-origin preflight complete but rejects the actual request with a readable 403", async () => {
+    const { env, routed } = createEnv();
+    const preflight = await worker.fetch(
+      new Request("https://rooms.example/rooms", {
+        method: "OPTIONS",
+        headers: {
+          Origin: "https://preview-not-allowlisted.example",
+          "Access-Control-Request-Method": "POST",
+          "Access-Control-Request-Headers": "content-type",
+        },
+      }),
+      env as never,
+    );
+    const actual = await worker.fetch(
+      new Request("https://rooms.example/rooms", {
+        method: "POST",
+        headers: {
+          Origin: "https://preview-not-allowlisted.example",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ turnstileToken: "unused" }),
+      }),
+      env as never,
+    );
+    const body = await actual.json();
+
+    expect(preflight.status).toBe(204);
+    expect(preflight.headers.get("Access-Control-Allow-Origin")).toBe("https://preview-not-allowlisted.example");
+    expect(actual.status).toBe(403);
+    expect(actual.headers.get("Access-Control-Allow-Origin")).toBe("https://preview-not-allowlisted.example");
+    expect(body.error).toBe("ORIGIN_NOT_ALLOWED");
+    expect(routed).toHaveLength(0);
+  });
+
   it("returns a useful setup error until the Turnstile secret is configured", async () => {
     const { env, routed } = createEnv();
     const response = await worker.fetch(
