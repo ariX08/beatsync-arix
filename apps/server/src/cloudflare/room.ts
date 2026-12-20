@@ -1,6 +1,10 @@
 import { RoomManager, type RoomBackupType } from "../managers/RoomManager";
 import { WSRequestSchema } from "@beatsync/shared";
-import type { PlayActionType, PlaybackControlsPermissionsType } from "@beatsync/shared";
+import type {
+  ExtractWSRequestFrom,
+  PlayActionType,
+  PlaybackControlsPermissionsType,
+} from "@beatsync/shared";
 import {
   HARMONY_ROOM_ACTIONS,
   parseRoomJoin,
@@ -330,22 +334,23 @@ export class HarmonyRoom {
         }
 
         case "SET_ADMIN": {
+          const adminRequest = requestData.data as ExtractWSRequestFrom["SET_ADMIN"];
           if (!this.isHost(adapter)) {
             this.sendError(adapter, "Only the room host can manage admin roles");
             return;
           }
-          const target = this.room.getClients().find((entry) => entry.clientId === requestData.data.clientId);
+          const target = this.room.getClients().find((entry) => entry.clientId === adminRequest.clientId);
           if (!target) {
             this.sendError(adapter, "That participant is no longer in the room");
             return;
           }
-          if (target.isCreator && !requestData.data.isAdmin) {
+          if (target.isCreator && !adminRequest.isAdmin) {
             this.sendError(adapter, "The host must remain an admin");
             return;
           }
           this.room.setAdmin({
-            targetClientId: requestData.data.clientId,
-            isAdmin: requestData.data.isAdmin,
+            targetClientId: adminRequest.clientId,
+            isAdmin: adminRequest.isAdmin,
           });
           this.broadcastClientChange();
           await this.persistRoom();
