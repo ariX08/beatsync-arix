@@ -1,0 +1,4 @@
+# Optional comma-separated exact origins allowed to open room WebSockets.
+# Example: https://auralmusic.vercel.app,https://your-preview.vercel.app
+# Leave empty to allow all origins (room access still requires a six-digit code).
+ALLOWED_ORIGINS=
