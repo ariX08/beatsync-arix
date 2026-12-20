@@ -25,24 +25,30 @@ or media storage is required for this deployment.
 
 ## Deploy from a terminal
 
-Requirements: a Cloudflare account, Node.js 22 or newer, and access to this
-repository. Wrangler is pinned in the commands below so the deployment is
-repeatable.
+Requirements: a Cloudflare account, Bun 1.3.8 or newer, Node.js 22
+or newer, and access to this repository. Wrangler is pinned in the commands
+below so the deployment is repeatable.
 
 1. Open a terminal at the repository root.
-2. Log in to Cloudflare:
+2. Install this monorepo's workspace dependencies from the repository root:
+
+   ```sh
+   bun install --frozen-lockfile
+   ```
+
+3. Log in to Cloudflare:
 
    ```sh
    npx --yes wrangler@4.176.0 login
    ```
 
-3. Move into the server package:
+4. Move into the server package:
 
    ```sh
    cd apps/server
    ```
 
-4. Run a local Worker preview:
+5. Run a local Worker preview:
 
    ```sh
    npx --yes wrangler@4.176.0 dev --config wrangler.jsonc
@@ -51,7 +57,7 @@ repeatable.
    Wrangler creates a local Durable Object simulation. Test
    `http://localhost:8787/health` before publishing.
 
-5. Deploy:
+6. Deploy:
 
    ```sh
    npx --yes wrangler@4.176.0 deploy --config wrangler.jsonc
@@ -60,7 +66,7 @@ repeatable.
    The first deployment applies the `v1` SQLite Durable Object migration.
    Keep the migration tag and class history in the config for future upgrades.
 
-6. Verify the deployed health endpoint:
+7. Verify the deployed health endpoint:
 
    ```text
    https://beatsync-harmony-rooms.<your-workers-subdomain>.workers.dev/health
@@ -69,7 +75,7 @@ repeatable.
    It should return JSON with `ok: true` and
    `runtime: "cloudflare-durable-objects"`.
 
-7. The production WebSocket URL is:
+8. The production WebSocket URL is:
 
    ```text
    wss://beatsync-harmony-rooms.<your-workers-subdomain>.workers.dev/ws
