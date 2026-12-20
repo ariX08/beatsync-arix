@@ -115,7 +115,22 @@ export class HarmonyRoom {
     }
     if (!this.roomId) this.roomId = join.value.roomId;
 
-    await this.ctx.storage.deleteAlarm();
+    // Remove the empty-room retention alarm only when it exists.
+    if ((await this.ctx.storage.getAlarm()) !== null) {
+      await this.ctx.storage.deleteAlarm();
+    }
+
+    // Reconnecting with the same client ID replaces the previous transport.
+    // RoomManager stores one live connection per client ID, so keeping both
+    // sockets would otherwise leave a stale connection receiving broadcasts.
+    const previousSocket = this.currentSockets.get(join.value.clientId);
+    if (previousSocket) {
+      try {
+        previousSocket.close(4001, "Replaced by a newer session");
+      } catch {
+        // The old connection may already be closing.
+      }
+    }
 
     const pair = new WebSocketPair();
     const client = pair[0];
@@ -309,9 +324,9 @@ export class HarmonyRoom {
   ): Promise<void> {
     await this.ready;
     const attachment = socket.deserializeAttachment();
+    this.adapters.delete(socket);
     if (attachment && this.currentSockets.get(attachment.clientId) === socket) {
       this.currentSockets.delete(attachment.clientId);
-      this.adapters.delete(socket);
       this.room.removeClient(attachment.clientId);
       this.broadcastClientChange();
       await this.persistRoom();
@@ -333,9 +348,9 @@ export class HarmonyRoom {
   async webSocketError(socket: HibernatableWebSocket, _error: unknown): Promise<void> {
     await this.ready;
     const attachment = socket.deserializeAttachment();
+    this.adapters.delete(socket);
     if (attachment && this.currentSockets.get(attachment.clientId) === socket) {
       this.currentSockets.delete(attachment.clientId);
-      this.adapters.delete(socket);
       this.room.removeClient(attachment.clientId);
       this.broadcastClientChange();
       await this.persistRoom();
