@@ -360,8 +360,11 @@ export class RoomManager {
       clientData.nudgeMs = cachedClient.nudgeMs;
     }
 
-    // In demo mode, only the admin secret grants admin. Otherwise, first client gets admin.
-    if (!IS_DEMO_MODE && this.wsConnections.size === 0) {
+    // In regular BeatSync rooms, the first client gets admin. Harmony assigns
+    // a durable host identity in its Durable Object adapter instead: allowing
+    // any first reconnecting listener to become admin would silently transfer
+    // room ownership after hibernation or a full-room disconnect.
+    if (!IS_DEMO_MODE && this.wsConnections.size === 0 && !this.harmonyMode) {
       clientData.isAdmin = true;
     }
 
@@ -437,9 +440,17 @@ export class RoomManager {
     this.onClientCountChange?.();
   }
 
-  setAdmin({ targetClientId, isAdmin }: { targetClientId: string; isAdmin: boolean }): void {
+  setCreator(targetClientId: string): void {
     const client = this.clientData.get(targetClientId);
     if (!client) return;
+    client.isCreator = true;
+    client.isAdmin = true;
+    this.clientData.set(targetClientId, client);
+  }
+
+  setAdmin({ targetClientId, isAdmin }: { targetClientId: string; isAdmin: boolean }): void {
+    const client = this.clientData.get(targetClientId);
+    if (!client || client.isCreator) return;
     client.isAdmin = isAdmin;
     this.clientData.set(targetClientId, client);
   }
