@@ -17,6 +17,10 @@
     {
       "tag": "v1",
       "new_sqlite_classes": ["HarmonyRoom"]
+    },
+    {
+      "tag": "v2",
+      "new_sqlite_classes": ["HarmonyRoomRegistry"]
     }
   ],
   "observability": {
