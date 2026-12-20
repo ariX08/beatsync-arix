@@ -32,7 +32,14 @@ export class GlobalManager {
       room = new RoomManager(
         roomId,
         () => this.markActiveUserCountDirty(),
-        () => this.scheduleRoomCleanup(roomId)
+        () => this.scheduleRoomCleanup(roomId),
+        {
+          deleteRoomStorage: async () => {
+            const { deleteObjectsWithPrefix } = await import("@/lib/r2");
+            const result = await deleteObjectsWithPrefix(`room-${roomId}`);
+            console.log(`✅ Room ${roomId} objects deleted: ${result.deletedCount}`);
+          },
+        }
       );
       if (IS_DEMO_MODE) {
         for (const filename of AUDIO_FILENAMES) {
