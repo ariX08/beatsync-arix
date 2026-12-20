@@ -21,6 +21,7 @@ type DurableObjectStorageLike = {
   get<T>(key: string): Promise<T | undefined>;
   put<T>(key: string, value: T): Promise<void>;
   delete(key: string): Promise<boolean>;
+  deleteAll(): Promise<void>;
   setAlarm(scheduledTime: number | Date): Promise<void>;
   deleteAlarm(): Promise<void>;
 };
@@ -348,7 +349,7 @@ export class HarmonyRoom {
   async alarm(): Promise<void> {
     await this.ready;
     if (this.ctx.getWebSockets().length === 0) {
-      await this.ctx.storage.delete(ROOM_BACKUP_KEY);
+      await this.ctx.storage.deleteAll();
       // The object may still be resident immediately after the alarm. Reset
       // its in-memory manager too, otherwise a rejoin before eviction could
       // resurrect data that the retention alarm just removed.
