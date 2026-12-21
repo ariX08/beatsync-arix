@@ -1,4 +1,4 @@
-import { IS_DEMO_MODE } from "@/demo";
+import { IS_DEMO_MODE, IS_HARMONY_MODE } from "@/demo";
 import { globalManager } from "@/managers";
 import { sendBroadcast, sendToClient, sendUnicast } from "@/utils/responses";
 import type { BunServer, WSData } from "@/utils/websocket";
@@ -207,6 +207,25 @@ export const handleMessage = async (ws: ServerWebSocket<WSData>, message: string
       });
       ws.send(response);
       return;
+    }
+
+    if (IS_HARMONY_MODE) {
+      const actionType = (parsedData as { type?: unknown })?.type;
+      const allowedActions = new Set([
+        "PLAY",
+        "PAUSE",
+        "SYNC",
+        "REORDER_AUDIO_SOURCES",
+        "SEND_CHAT_MESSAGE",
+        "LIVENESS_PONG",
+      ]);
+      if (typeof actionType !== "string" || !allowedActions.has(actionType)) {
+        ws.send(JSON.stringify({
+          type: "ERROR",
+          message: "This action is disabled in Harmony room mode",
+        }));
+        return;
+      }
     }
 
     const parsedMessage = WSRequestSchema.parse(parsedData);

@@ -1,8 +1,10 @@
 import { readFileSync, readdirSync } from "fs";
 import { resolve } from "path";
 
-// ── Flag & Config ──────────────────────────────────────────────
-export const IS_DEMO_MODE = process.env.DEMO === "1";
+// Feature flags are kept in a runtime-safe module so RoomManager can also
+// be bundled for Cloudflare Durable Objects.
+import { IS_DEMO_MODE } from "@/modes";
+export { IS_DEMO_MODE, IS_HARMONY_MODE } from "@/modes";
 export const DEMO_ROOM_ID = "000000";
 
 const AUDIO_DIR = resolve(process.env.DEMO_AUDIO_DIR ?? "./demo-audio");

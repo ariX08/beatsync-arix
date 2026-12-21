@@ -1,0 +1,8 @@
+# Required comma-separated exact origins allowed to use the room API.
+# Example: https://auralmusic.vercel.app,https://your-preview.vercel.app
+# An empty value fails closed and rejects all room API requests.
+ALLOWED_ORIGINS=https://auralmusic.vercel.app
+
+# Required for room creation. Obtain this secret from the Cloudflare Turnstile widget.
+# Never expose it in VITE_* variables or frontend code.
+TURNSTILE_SECRET_KEY=

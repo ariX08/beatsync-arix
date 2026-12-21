@@ -1,0 +1,96 @@
+name: Cloudflare Harmony Rooms
+
+on:
+  push:
+    branches:
+      - feat/harmony-youtube-room-mode
+    paths:
+      - "apps/server/src/cloudflare/**"
+      - "apps/server/src/managers/RoomManager.ts"
+      - "apps/server/src/modes.ts"
+      - "apps/server/wrangler.jsonc"
+      - "apps/server/package.json"
+      - ".github/workflows/cloudflare-rooms.yml"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "apps/server/src/cloudflare/**"
+      - "apps/server/src/managers/RoomManager.ts"
+      - "apps/server/src/modes.ts"
+      - "apps/server/wrangler.jsonc"
+      - "apps/server/package.json"
+      - ".github/workflows/cloudflare-rooms.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cloudflare-harmony-rooms-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Verify Worker and Durable Object
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.8
+
+      - name: Set up Node.js for Wrangler
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install workspace dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Test Cloudflare room request validation
+        working-directory: apps/server
+        run: bun test src/cloudflare/*.test.ts
+
+      - name: Type-check server package
+        working-directory: apps/server
+        run: bun run type-check
+
+      - name: Validate Cloudflare bundle
+        run: npx --yes wrangler@4.176.0 deploy --dry-run --config apps/server/wrangler.jsonc
+
+  deploy:
+    name: Deploy Harmony room Worker
+    if: github.event_name == 'workflow_dispatch'
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.8
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install workspace dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Deploy when Cloudflare secrets are configured
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::error::Add CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID repository secrets before deploying."
+            exit 1
+          fi
+          npx --yes wrangler@4.176.0 deploy --config apps/server/wrangler.jsonc

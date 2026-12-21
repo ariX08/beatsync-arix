@@ -1,6 +1,5 @@
 import { calculateScheduleTimeMs, DEFAULT_CLIENT_RTT_MS } from "@/config";
-import { IS_DEMO_MODE } from "@/demo";
-import { deleteObjectsWithPrefix } from "@/lib/r2";
+import { IS_DEMO_MODE, IS_HARMONY_MODE } from "@/modes";
 import { ChatManager } from "@/managers/ChatManager";
 import { calculateGainFromDistanceToSource } from "@/spatial";
 import { debounce } from "@/utils/debounce";
@@ -116,6 +115,9 @@ export class RoomManager {
   }, 500);
   private readonly debouncedAudioReady = debounce(() => this.flushAudioReadyBroadcast(), 200);
   private heartbeatCheckInterval?: NodeJS.Timeout;
+  private readonly harmonyMode: boolean;
+  private readonly heartbeatChecksEnabled: boolean;
+  private readonly deleteRoomStorage?: () => Promise<void>;
   private onClientCountChange?: () => void;
   private onBecameEmpty?: () => void;
   private playbackState: RoomPlaybackState = INITIAL_PLAYBACK_STATE;
@@ -134,10 +136,18 @@ export class RoomManager {
   constructor(
     private readonly roomId: string,
     onClientCountChange?: () => void, // To update the global # of clients active
-    onBecameEmpty?: () => void // To schedule room cleanup when the reaper removes the last client
+    onBecameEmpty?: () => void, // To schedule room cleanup when the reaper removes the last client
+    options: {
+      harmonyMode?: boolean;
+      heartbeatChecks?: boolean;
+      deleteRoomStorage?: () => Promise<void>;
+    } = {}
   ) {
     this.onClientCountChange = onClientCountChange;
     this.onBecameEmpty = onBecameEmpty;
+    this.harmonyMode = options.harmonyMode ?? IS_HARMONY_MODE;
+    this.heartbeatChecksEnabled = options.heartbeatChecks ?? true;
+    this.deleteRoomStorage = options.deleteRoomStorage;
     this.chatManager = new ChatManager({ roomId });
     if (IS_DEMO_MODE) {
       this.globalVolume = 0.8;
@@ -350,8 +360,11 @@ export class RoomManager {
       clientData.nudgeMs = cachedClient.nudgeMs;
     }
 
-    // In demo mode, only the admin secret grants admin. Otherwise, first client gets admin.
-    if (!IS_DEMO_MODE && this.wsConnections.size === 0) {
+    // In regular BeatSync rooms, the first client gets admin. Harmony assigns
+    // a durable host identity in its Durable Object adapter instead: allowing
+    // any first reconnecting listener to become admin would silently transfer
+    // room ownership after hibernation or a full-room disconnect.
+    if (!IS_DEMO_MODE && this.wsConnections.size === 0 && !this.harmonyMode) {
       clientData.isAdmin = true;
     }
 
@@ -427,9 +440,17 @@ export class RoomManager {
     this.onClientCountChange?.();
   }
 
-  setAdmin({ targetClientId, isAdmin }: { targetClientId: string; isAdmin: boolean }): void {
+  setCreator(targetClientId: string): void {
     const client = this.clientData.get(targetClientId);
     if (!client) return;
+    client.isCreator = true;
+    client.isAdmin = true;
+    this.clientData.set(targetClientId, client);
+  }
+
+  setAdmin({ targetClientId, isAdmin }: { targetClientId: string; isAdmin: boolean }): void {
+    const client = this.clientData.get(targetClientId);
+    if (!client || client.isCreator) return;
     client.isAdmin = isAdmin;
     this.clientData.set(targetClientId, client);
   }
@@ -1049,12 +1070,11 @@ export class RoomManager {
     this.stopSpatialAudio();
     this.stopHeartbeatChecking();
 
-    if (!IS_DEMO_MODE) {
+    if (!IS_DEMO_MODE && !this.harmonyMode && this.deleteRoomStorage) {
       try {
-        const result = await deleteObjectsWithPrefix(`room-${this.roomId}`);
-        console.log(`✅ Room ${this.roomId} objects deleted: ${result.deletedCount}`);
+        await this.deleteRoomStorage();
       } catch (error) {
-        console.error(`❌ Room ${this.roomId} cleanup failed:`, error);
+        console.error(`❌ Room ${this.roomId} storage cleanup failed:`, error);
       }
     }
   }
@@ -1103,6 +1123,10 @@ export class RoomManager {
    * Start checking for stale client connections
    */
   private startHeartbeatChecking(): void {
+    // Cloudflare's hibernatable WebSockets own connection liveness. A timer
+    // inside a Durable Object would prevent hibernation and incur idle duration.
+    if (!this.heartbeatChecksEnabled) return;
+
     // Don't start if already running
     if (this.heartbeatCheckInterval) return;
 
@@ -1194,6 +1218,26 @@ export class RoomManager {
   }
 
   reorderAudioSource(newOrder: AudioSourceType[]): void | Error {
+    // Harmony sends opaque aural: references instead of file URLs. In that
+    // mode REORDER_AUDIO_SOURCES is also the room's full shared-queue update.
+    // Only this explicit namespace can replace the queue length; normal
+    // BeatSync clients retain the original reorder-only behavior.
+    const isHarmonyQueue =
+      newOrder.every((source) => source.url.startsWith("aural:")) &&
+      (newOrder.length > 0 || this.audioSources.every((source) => source.url.startsWith("aural:")));
+
+    if (isHarmonyQueue) {
+      if (newOrder.length > 100) {
+        return new Error("Harmony room queues are limited to 100 entries");
+      }
+      const urls = newOrder.map((source) => source.url);
+      if (new Set(urls).size !== urls.length) {
+        return new Error("Harmony room queues cannot contain duplicate entries");
+      }
+      this.audioSources = newOrder;
+      return;
+    }
+
     if (newOrder.length !== this.audioSources.length) {
       console.warn(`Attempted to reorder audio sources with mismatched length in room ${this.roomId}`);
       return new Error(`Mismatched audio sources length`);

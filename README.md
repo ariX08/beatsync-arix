@@ -39,3 +39,18 @@ bun dev              # starts both client (:3000) and server (:8080)
 | `apps/server`     | Bun HTTP + WebSocket server                                    |
 | `apps/client`     | Next.js frontend with Tailwind & Shadcn/ui                     |
 | `packages/shared` | Type-safe schemas and functions shared between client & server |
+
+## Harmony room server
+
+The Harmony integration reuses only the existing `apps/server` room managers,
+WebSocket protocol and NTP-inspired scheduler. It does not deploy
+`apps/client`.
+
+Set `HARMONY_MODE=1` on the server. This keeps `/ws` and `/health`
+available while disabling media, provider, upload, discovery and R2 backup
+routes. Do not set `DEMO=1` at the same time.
+
+Harmony sends queue entries as `aural:` references, which are room metadata
+only. BeatSync validates and synchronizes their queue order and schedules
+play/pause commands. The actual music is loaded independently by each
+Harmony client through its existing YouTube IFrame player.

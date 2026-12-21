@@ -33,6 +33,7 @@ export const ClientActionEnum = z.enum([
   "SEND_CHAT_MESSAGE", // Send a chat message,
   "AUDIO_SOURCE_LOADED", // Audio source loaded in response to a LOAD_AUDIO_SOURCE request
   "REORDER_AUDIO_SOURCES", // Reorder audio sources in the room queue
+  "ADD_AUDIO_SOURCE", // Add one track to a Harmony room queue
   "SET_METRONOME", // Toggle metronome on/off for all clients
   "SET_LOW_PASS_FREQ", // Set low-pass filter cutoff frequency
   "LIVENESS_PONG", // Liveness reply to a server LIVENESS_PING
@@ -147,9 +148,14 @@ export const AudioSourceLoadedSchema = z.object({
   source: AudioSourceSchema,
 });
 
+export const AddAudioSourceSchema = z.object({
+  type: z.literal(ClientActionEnum.enum.ADD_AUDIO_SOURCE),
+  source: AudioSourceSchema,
+});
+
 export const ReorderAudioSourcesSchema = z.object({
   type: z.literal(ClientActionEnum.enum.REORDER_AUDIO_SOURCES),
-  reorderedAudioSources: z.array(AudioSourceSchema).min(1),
+  reorderedAudioSources: z.array(AudioSourceSchema),
 });
 
 export const SetMetronomeSchema = z.object({
@@ -186,6 +192,7 @@ export const WSRequestSchema = z.discriminatedUnion("type", [
   SetGlobalVolumeSchema,
   SendChatMessageSchema,
   AudioSourceLoadedSchema,
+  AddAudioSourceSchema,
   ReorderAudioSourcesSchema,
   SetMetronomeSchema,
   SetLowPassFreqSchema,

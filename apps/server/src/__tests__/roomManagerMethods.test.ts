@@ -43,6 +43,31 @@ function createRoomWithClients(count: number): { room: RoomManager; sockets: Ser
   return { room, sockets };
 }
 
+describe("Harmony room roles", () => {
+  it("keeps the explicitly assigned host as admin without promoting another first listener", () => {
+    const room = new RoomManager(ROOM_ID, undefined, undefined, { harmonyMode: true });
+    const host = createMockWs({ clientId: "host" });
+    (host.data as WSData).isCreator = true;
+    const listener = createMockWs({ clientId: "listener" });
+
+    room.addClient(host);
+    room.addClient(listener);
+
+    expect(room.getClient("host")?.isAdmin).toBe(true);
+    expect(room.getClient("host")?.isCreator).toBe(true);
+    expect(room.getClient("listener")?.isAdmin).toBe(false);
+    expect(room.getPlaybackControlsPermissions()).toBe("ADMIN_ONLY");
+
+    room.setAdmin({ targetClientId: "listener", isAdmin: true });
+    expect(room.getClient("listener")?.isAdmin).toBe(true);
+    room.setAdmin({ targetClientId: "listener", isAdmin: false });
+    expect(room.getClient("listener")?.isAdmin).toBe(false);
+
+    room.setPlaybackControls("EVERYONE");
+    expect(room.getPlaybackControlsPermissions()).toBe("EVERYONE");
+  });
+});
+
 describe("processNTPRequestFrom", () => {
   it("should update lastNtpResponse timestamp", () => {
     const { room } = createRoomWithClients(1);
@@ -262,5 +287,37 @@ describe("reorderAudioSource", () => {
     expect(result).toBeInstanceOf(Error);
     // Original order should be unchanged
     expect(room.getAudioSources()).toHaveLength(2);
+  });
+
+  it("accepts a complete Harmony YouTube queue without an audio-file length match", () => {
+    const room = new RoomManager(ROOM_ID);
+    const queue = [{ url: "aural:track-one" }, { url: "aural:track-two" }];
+
+    const result = room.reorderAudioSource(queue);
+
+    expect(result).toBeUndefined();
+    expect(room.getAudioSources()).toEqual(queue);
+  });
+
+  it("allows a Harmony queue to be cleared", () => {
+    const room = new RoomManager(ROOM_ID);
+    room.reorderAudioSource([{ url: "aural:track-one" }]);
+
+    const result = room.reorderAudioSource([]);
+
+    expect(result).toBeUndefined();
+    expect(room.getAudioSources()).toEqual([]);
+  });
+
+  it("rejects duplicate and oversized Harmony queue entries", () => {
+    const room = new RoomManager(ROOM_ID);
+    const duplicate = room.reorderAudioSource([{ url: "aural:same" }, { url: "aural:same" }]);
+    const oversized = room.reorderAudioSource(
+      Array.from({ length: 101 }, (_, index) => ({ url: `aural:track-${index}` }))
+    );
+
+    expect(duplicate).toBeInstanceOf(Error);
+    expect(oversized).toBeInstanceOf(Error);
+    expect(room.getAudioSources()).toEqual([]);
   });
 });
