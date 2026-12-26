@@ -384,7 +384,27 @@ describe("Harmony timeline seek", () => {
     expect(room.getPlaybackState().trackPositionSeconds).toBe(18);
   });
 
-  it("rejects seeks to another track or while a different source is preparing", () => {
+  it("rejects seeking while the room is waiting for a new track to prepare", () => {
+    const room = new RoomManager(ROOM_ID, undefined, undefined, { harmonyMode: true });
+    room.addAudioSource({ url: AUDIO_URL });
+    room.addClient(createMockWs({ clientId: "client-1" }));
+    const server = createMockServer();
+
+    room.initiateAudioSourceLoad(
+      { type: "PLAY", audioSource: AUDIO_URL, trackTimeSeconds: 0 },
+      "client-1",
+      server,
+      { initiatorAlreadyLoaded: false, requireRequestId: true },
+    );
+
+    expect(room.updatePlaybackScheduleSeek(
+      { type: "SEEK", audioSource: AUDIO_URL, trackTimeSeconds: 24 },
+      Date.now() + 400,
+    )).toBe(false);
+    room.clearAudioLoadingState();
+  });
+
+  it("rejects seeks to a source that is not in the shared queue", () => {
     const room = new RoomManager(ROOM_ID, undefined, undefined, { harmonyMode: true });
     room.addAudioSource({ url: AUDIO_URL });
     room.addClient(createMockWs({ clientId: "client-1" }));
