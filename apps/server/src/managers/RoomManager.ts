@@ -399,6 +399,29 @@ export class RoomManager {
     this.clientData.set(clientId, clientData);
     this.wsConnections.set(clientId, ws);
 
+    // A client connecting or reconnecting during a pending Harmony prepare
+    // must receive the active generation and acknowledge that exact request.
+    if (this.pendingPlay) {
+      this.pendingPlay.clientsLoaded.delete(clientId);
+      const pendingSource = this.audioSources.find(
+        (source) => source.url === this.pendingPlay?.playAction.audioSource,
+      );
+      if (pendingSource) {
+        sendUnicast({
+          ws,
+          message: {
+            type: "ROOM_EVENT",
+            event: {
+              type: "LOAD_AUDIO_SOURCE",
+              audioSourceToPlay: pendingSource,
+              trackTimeSeconds: this.pendingPlay.playAction.trackTimeSeconds,
+              requestId: this.pendingPlay.requestId,
+            },
+          },
+        });
+      }
+    }
+
     positionClientsInCircle(this.getClients());
 
     // Idempotently start heartbeat checking
@@ -910,27 +933,18 @@ export class RoomManager {
   }
 
   updatePlaybackSchedulePause(pauseSchema: PauseActionType, serverTimeToExecute: number): boolean {
-    // An explicit Pause supersedes a Play that has not yet passed readiness.
-    this.clearAudioLoadingState();
-
-    // Validate that the audio source exists in the room (if provided)
-    // Pause can reference a track that might have been deleted, which is ok
-    // But we should validate if the track is specified
+    // Validate the audio source before superseding any pending preparation.
     if (pauseSchema.audioSource) {
       const trackExists = this.audioSources.some((source) => source.url === pauseSchema.audioSource);
 
       if (!trackExists) {
         console.warn(`Room ${this.roomId}: Attempted to pause non-existent track: ${pauseSchema.audioSource}`);
-        // For pause, we'll still update but with empty audioSource
-        this.playbackState = {
-          type: "paused",
-          audioSource: "",
-          trackPositionSeconds: 0,
-          serverTimeToExecute: serverTimeToExecute,
-        };
         return false;
       }
     }
+
+    // Only a valid pause supersedes an in-flight Play preparation.
+    this.clearAudioLoadingState();
 
     this.playbackState = {
       type: "paused",
