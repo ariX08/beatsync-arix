@@ -907,7 +907,7 @@ export class HarmonyRoom {
 
   private resolveRequestedExecutionTime(requestedServerTime?: number): number {
     const now = Date.now();
-    if (Number.isFinite(requestedServerTime) && requestedServerTime! >= now + 120 && requestedServerTime! <= now + 2_000) {
+    if (Number.isFinite(requestedServerTime) && requestedServerTime! >= now - 2_000 && requestedServerTime! <= now + 2_000) {
       return requestedServerTime!;
     }
     return this.room.getScheduledExecutionTime();

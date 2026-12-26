@@ -10,7 +10,7 @@ export const handlePause: HandlerFunction<ExtractWSRequestFrom["PAUSE"]> = ({ ws
   // BeatSync's adaptive scheduling delay.
   const now = Date.now();
   const requested = message.requestedServerTime;
-  const serverTimeToExecute = Number.isFinite(requested) && requested! >= now + 120 && requested! <= now + 2_000
+  const serverTimeToExecute = Number.isFinite(requested) && requested! >= now - 2_000 && requested! <= now + 2_000
     ? requested!
     : room.getScheduledExecutionTime();
 
