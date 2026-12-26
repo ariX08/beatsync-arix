@@ -8,6 +8,11 @@ export const handleAudioSourceLoaded: HandlerFunction<ExtractWSRequestFrom["AUDI
 }) => {
   const { room } = requireRoom(ws);
 
-  // Process that this client has loaded the audio source
-  room.processClientLoadedAudioSource(ws.data.clientId, server);
+  // Acknowledgements may be tied to a specific prepared source generation.
+  room.processClientLoadedAudioSource(
+    ws.data.clientId,
+    server,
+    message.requestId,
+    message.source.url,
+  );
 };
