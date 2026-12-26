@@ -18,6 +18,7 @@ export const handleSeek: HandlerFunction<ExtractWSRequestFrom["SEEK"]> = ({ ws, 
     roomId: ws.data.roomId,
     message: {
       type: "SCHEDULED_ACTION",
+      requestId: globalThis.crypto.randomUUID(),
       scheduledAction: message,
       serverTimeToExecute,
     },
