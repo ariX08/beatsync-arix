@@ -14,6 +14,7 @@ const CLIENT_ID_PATTERN = /^[A-Za-z0-9._:-]{1,128}$/;
 export const HARMONY_ROOM_ACTIONS = new Set([
   "PLAY",
   "SEEK",
+  "RTC_SIGNAL",
   "AUDIO_SOURCE_LOADED",
   "PAUSE",
   "SYNC",
