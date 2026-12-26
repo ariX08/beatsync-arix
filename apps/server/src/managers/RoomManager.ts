@@ -13,6 +13,7 @@ import type {
   DiscoveryRoomType,
   PauseActionType,
   PlayActionType,
+  SeekActionType,
   PlaybackControlsPermissionsEnum,
   PlaybackControlsPermissionsType,
   PositionType,
@@ -960,6 +961,30 @@ export class RoomManager {
       audioSource: pauseSchema.audioSource,
       trackPositionSeconds: pauseSchema.trackTimeSeconds,
       serverTimeToExecute: serverTimeToExecute,
+    };
+    return true;
+  }
+
+  updatePlaybackScheduleSeek(seekSchema: SeekActionType, serverTimeToExecute: number): boolean {
+    if (!Number.isFinite(seekSchema.trackTimeSeconds) || seekSchema.trackTimeSeconds < 0) return false;
+    const trackExists = this.audioSources.some((source) => source.url === seekSchema.audioSource);
+    if (!trackExists) {
+      console.warn(`Room ${this.roomId}: Attempted to seek to a non-existent audio source: ${seekSchema.audioSource}`);
+      return false;
+    }
+
+    // A seek only moves the current track. It must never become an implicit
+    // track change or cancel a different track's readiness preparation.
+    if (this.pendingPlay) return false;
+    if (this.playbackState.audioSource && this.playbackState.audioSource !== seekSchema.audioSource) {
+      return false;
+    }
+
+    this.playbackState = {
+      type: this.playbackState.type,
+      audioSource: seekSchema.audioSource,
+      trackPositionSeconds: seekSchema.trackTimeSeconds,
+      serverTimeToExecute,
     };
     return true;
   }
