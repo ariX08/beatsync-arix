@@ -3,7 +3,7 @@ import { IS_DEMO_MODE, IS_HARMONY_MODE } from "@/modes";
 import { ChatManager } from "@/managers/ChatManager";
 import { calculateGainFromDistanceToSource } from "@/spatial";
 import { debounce } from "@/utils/debounce";
-import { sendBroadcast, sendUnicast } from "@/utils/responses";
+import { sendBroadcast, sendToClient, sendUnicast } from "@/utils/responses";
 import { positionClientsInCircle } from "@/utils/spatial";
 import type { BunServer, WSData } from "@/utils/websocket";
 import type {
@@ -408,7 +408,7 @@ export class RoomManager {
         (source) => source.url === pendingPlay.playAction.audioSource,
       );
       if (pendingSource) {
-        sendUnicast({
+        sendToClient({
           ws,
           message: {
             type: "ROOM_EVENT",
