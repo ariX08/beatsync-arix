@@ -1020,7 +1020,7 @@ export class RoomManager {
 
   syncClient(ws: ServerWebSocket<WSData>): void {
     if (this.transportMode === "PEER") {
-      sendUnicast({
+      sendToClient({
         ws,
         message: {
           type: "ROOM_EVENT",
