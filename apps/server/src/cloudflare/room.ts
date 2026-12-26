@@ -37,6 +37,7 @@ type DurableObjectStateLike = {
   storage: DurableObjectStorageLike;
   acceptWebSocket(socket: HibernatableWebSocket): void;
   getWebSockets(): HibernatableWebSocket[];
+  waitUntil?(promise: Promise<unknown>): void;
   blockConcurrencyWhile<T>(callback: () => Promise<T>): Promise<T>;
 };
 
@@ -295,10 +296,25 @@ export class HarmonyRoom {
             this.sendError(adapter, "Harmony rooms accept opaque aural: track references only");
             return;
           }
-          this.room.executeImmediatePlay(
+          this.room.initiateAudioSourceLoad(
             requestData.data as PlayActionType,
+            adapter.data.clientId,
             this.serverAdapter(),
+            { initiatorAlreadyLoaded: false, requireRequestId: true },
           );
+          await this.persistRoom();
+          return;
+        }
+
+        case "AUDIO_SOURCE_LOADED": {
+          this.room.processClientLoadedAudioSource(
+            adapter.data.clientId,
+            this.serverAdapter(),
+            requestData.data.requestId,
+            requestData.data.source.url,
+          );
+          // Persist the updated authoritative playback anchor if this was the
+          // final readiness acknowledgement that released the common start.
           await this.persistRoom();
           return;
         }
@@ -552,6 +568,7 @@ export class HarmonyRoom {
       SET_ADMIN: { maximum: 10, windowMs: 60_000 },
       SET_PLAYBACK_CONTROLS: { maximum: 10, windowMs: 60_000 },
       SYNC: { maximum: 20, windowMs: 60_000 },
+      AUDIO_SOURCE_LOADED: { maximum: 60, windowMs: 60_000 },
     };
     const limit = policy[action];
     if (!limit) return false;
@@ -597,6 +614,14 @@ export class HarmonyRoom {
     return new RoomManager(this.roomId, undefined, undefined, {
       harmonyMode: true,
       heartbeatChecks: false,
+      onDeferredPlaybackScheduled: () => {
+        const persistence = this.persistRoom().catch((error) => {
+          console.error("[Cloudflare Harmony room] Deferred playback persistence failed:", error);
+        });
+        // Durable Object pending I/O already prevents eviction. waitUntil is
+        // used when available to make this timer-originated write explicit.
+        this.ctx.waitUntil?.(persistence);
+      },
     });
   }
 

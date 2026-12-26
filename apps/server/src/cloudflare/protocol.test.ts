@@ -36,6 +36,7 @@ describe("Cloudflare room request validation", () => {
   it("allows only the Harmony room protocol actions", () => {
     expect(HARMONY_ROOM_ACTIONS.has("NTP_REQUEST")).toBe(true);
     expect(HARMONY_ROOM_ACTIONS.has("PLAY")).toBe(true);
+    expect(HARMONY_ROOM_ACTIONS.has("AUDIO_SOURCE_LOADED")).toBe(true);
     expect(HARMONY_ROOM_ACTIONS.has("ADD_AUDIO_SOURCE")).toBe(true);
     expect(HARMONY_ROOM_ACTIONS.has("SET_ADMIN")).toBe(true);
     expect(HARMONY_ROOM_ACTIONS.has("SET_PLAYBACK_CONTROLS")).toBe(true);
@@ -44,6 +45,13 @@ describe("Cloudflare room request validation", () => {
   });
 
   it("validates the add-song and host permission packets", () => {
+    expect(
+      WSRequestSchema.safeParse({
+        type: "AUDIO_SOURCE_LOADED",
+        source: { url: "aural:opaque-track-reference" },
+        requestId: "00000000-0000-4000-8000-000000000000",
+      }).success,
+    ).toBe(true);
     expect(
       WSRequestSchema.safeParse({
         type: "ADD_AUDIO_SOURCE",
