@@ -5,7 +5,7 @@ import type { WSBroadcastType, WSUnicastType } from "@beatsync/shared";
 import type { ServerWebSocket } from "bun";
 import { beforeEach, describe, expect, it, mock } from "bun:test";
 import { mockR2 } from "@/__tests__/mocks/r2";
-import { createMockWs } from "@/__tests__/mocks/websocket";
+import { createMockServer, createMockWs } from "@/__tests__/mocks/websocket";
 import { RoomManager } from "@/managers/RoomManager";
 import type { BunServer, WSData } from "@/utils/websocket";
 
@@ -190,6 +190,105 @@ describe("updatePlaybackSchedulePause", () => {
     expect(state.type).toBe("paused");
     expect(state.audioSource).toBe("");
     expect(state.trackPositionSeconds).toBe(0);
+  });
+});
+
+describe("Harmony playback readiness barrier", () => {
+  beforeEach(() => {
+    unicastMessages = [];
+    broadcastMessages = [];
+  });
+
+  it("waits for every client to CUED the matching source before scheduling Play", () => {
+    const room = new RoomManager(ROOM_ID, undefined, undefined, { harmonyMode: true });
+    room.addAudioSource({ url: AUDIO_URL });
+    room.addClient(createMockWs({ clientId: "client-1" }));
+    room.addClient(createMockWs({ clientId: "client-2" }));
+    const server = createMockServer();
+
+    const requestId = room.initiateAudioSourceLoad(
+      { type: "PLAY", audioSource: AUDIO_URL, trackTimeSeconds: 12 },
+      "client-1",
+      server,
+      { initiatorAlreadyLoaded: false, requireRequestId: true },
+    );
+
+    expect(requestId).toBeString();
+    const prepare = broadcastMessages.find((item) => item.message.type === "ROOM_EVENT");
+    if (!prepare || prepare.message.type !== "ROOM_EVENT") throw new Error("Expected LOAD_AUDIO_SOURCE");
+    expect(prepare.message.event.type).toBe("LOAD_AUDIO_SOURCE");
+    if (prepare.message.event.type !== "LOAD_AUDIO_SOURCE") throw new Error("Expected LOAD_AUDIO_SOURCE event");
+    expect(prepare.message.event.requestId).toBe(requestId);
+    expect(prepare.message.event.trackTimeSeconds).toBe(12);
+    expect(broadcastMessages.some((item) => item.message.type === "SCHEDULED_ACTION")).toBe(false);
+
+    // Old request IDs and acknowledgements for a different source cannot open
+    // the readiness barrier.
+    room.processClientLoadedAudioSource("client-1", server, "00000000-0000-4000-8000-000000000000", AUDIO_URL);
+    room.processClientLoadedAudioSource("client-1", server, requestId!, "https://example.com/other.mp3");
+    expect(broadcastMessages.some((item) => item.message.type === "SCHEDULED_ACTION")).toBe(false);
+
+    room.processClientLoadedAudioSource("client-1", server, requestId!, AUDIO_URL);
+    expect(broadcastMessages.some((item) => item.message.type === "SCHEDULED_ACTION")).toBe(false);
+
+    room.processClientLoadedAudioSource("client-2", server, requestId!, AUDIO_URL);
+    const scheduled = broadcastMessages.find((item) => item.message.type === "SCHEDULED_ACTION");
+    expect(scheduled?.message.type).toBe("SCHEDULED_ACTION");
+    if (!scheduled || scheduled.message.type !== "SCHEDULED_ACTION") throw new Error("Expected scheduled Play");
+    expect(scheduled.message.requestId).toBe(requestId);
+  });
+
+  it("cancels a pending Play when Pause supersedes preparation", () => {
+    const room = new RoomManager(ROOM_ID, undefined, undefined, { harmonyMode: true });
+    room.addAudioSource({ url: AUDIO_URL });
+    room.addClient(createMockWs({ clientId: "client-1" }));
+    const server = createMockServer();
+
+    const requestId = room.initiateAudioSourceLoad(
+      { type: "PLAY", audioSource: AUDIO_URL, trackTimeSeconds: 0 },
+      "client-1",
+      server,
+      { initiatorAlreadyLoaded: false, requireRequestId: true },
+    );
+    expect(requestId).toBeString();
+
+    expect(room.updatePlaybackSchedulePause(
+      { type: "PAUSE", audioSource: AUDIO_URL, trackTimeSeconds: 4 },
+      Date.now() + 400,
+    )).toBe(true);
+
+    room.processClientLoadedAudioSource("client-1", server, requestId!, AUDIO_URL);
+    expect(broadcastMessages.some((item) => item.message.type === "SCHEDULED_ACTION")).toBe(false);
+    expect(room.getPlaybackState().type).toBe("paused");
+  });
+
+  it("ignores acknowledgements from a superseded prepare generation", () => {
+    const room = new RoomManager(ROOM_ID, undefined, undefined, { harmonyMode: true });
+    room.addAudioSource({ url: AUDIO_URL });
+    room.addClient(createMockWs({ clientId: "client-1" }));
+    const server = createMockServer();
+
+    const firstRequestId = room.initiateAudioSourceLoad(
+      { type: "PLAY", audioSource: AUDIO_URL, trackTimeSeconds: 0 },
+      "client-1",
+      server,
+      { initiatorAlreadyLoaded: false, requireRequestId: true },
+    );
+    const secondRequestId = room.initiateAudioSourceLoad(
+      { type: "PLAY", audioSource: AUDIO_URL, trackTimeSeconds: 8 },
+      "client-1",
+      server,
+      { initiatorAlreadyLoaded: false, requireRequestId: true },
+    );
+
+    expect(secondRequestId).not.toBe(firstRequestId);
+    room.processClientLoadedAudioSource("client-1", server, firstRequestId!, AUDIO_URL);
+    expect(broadcastMessages.some((item) => item.message.type === "SCHEDULED_ACTION")).toBe(false);
+
+    room.processClientLoadedAudioSource("client-1", server, secondRequestId!, AUDIO_URL);
+    const scheduled = broadcastMessages.find((item) => item.message.type === "SCHEDULED_ACTION");
+    if (!scheduled || scheduled.message.type !== "SCHEDULED_ACTION") throw new Error("Expected scheduled Play");
+    expect(scheduled.message.requestId).toBe(secondRequestId);
   });
 });
 
