@@ -401,10 +401,11 @@ export class RoomManager {
 
     // A client connecting or reconnecting during a pending Harmony prepare
     // must receive the active generation and acknowledge that exact request.
-    if (this.pendingPlay) {
-      this.pendingPlay.clientsLoaded.delete(clientId);
+    const pendingPlay = this.pendingPlay;
+    if (pendingPlay) {
+      pendingPlay.clientsLoaded.delete(clientId);
       const pendingSource = this.audioSources.find(
-        (source) => source.url === this.pendingPlay?.playAction.audioSource,
+        (source) => source.url === pendingPlay.playAction.audioSource,
       );
       if (pendingSource) {
         sendUnicast({
@@ -414,8 +415,8 @@ export class RoomManager {
             event: {
               type: "LOAD_AUDIO_SOURCE",
               audioSourceToPlay: pendingSource,
-              trackTimeSeconds: this.pendingPlay.playAction.trackTimeSeconds,
-              requestId: this.pendingPlay.requestId,
+              trackTimeSeconds: pendingPlay.playAction.trackTimeSeconds,
+              requestId: pendingPlay.requestId,
             },
           },
         });
