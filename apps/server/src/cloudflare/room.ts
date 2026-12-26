@@ -376,7 +376,7 @@ export class HarmonyRoom {
             this.sendError(adapter, "Harmony rooms accept opaque aural: track references only");
             return;
           }
-          const serverTimeToExecute = this.room.getScheduledExecutionTime();
+          const serverTimeToExecute = this.resolveRequestedExecutionTime(requestData.data.requestedServerTime);
           const success = this.room.updatePlaybackScheduleSeek(requestData.data, serverTimeToExecute);
           if (!success) {
             this.sendError(adapter, "The room could not seek this track in its current playback state");
@@ -384,7 +384,7 @@ export class HarmonyRoom {
           }
           this.broadcast({
             type: "SCHEDULED_ACTION",
-            requestId: globalThis.crypto.randomUUID(),
+            requestId: requestData.data.requestId ?? globalThis.crypto.randomUUID(),
             scheduledAction: requestData.data,
             serverTimeToExecute,
           });
@@ -394,7 +394,7 @@ export class HarmonyRoom {
 
         case "PAUSE": {
           if (!this.canControlPlayback(adapter)) return;
-          const serverTimeToExecute = this.room.getScheduledExecutionTime();
+          const serverTimeToExecute = this.resolveRequestedExecutionTime(requestData.data.requestedServerTime);
           const success = this.room.updatePlaybackSchedulePause(requestData.data, serverTimeToExecute);
           if (!success) {
             this.sendError(adapter, "The track is not present in this room queue");
@@ -402,7 +402,7 @@ export class HarmonyRoom {
           }
           this.broadcast({
             type: "SCHEDULED_ACTION",
-            requestId: globalThis.crypto.randomUUID(),
+            requestId: requestData.data.requestId ?? globalThis.crypto.randomUUID(),
             scheduledAction: requestData.data,
             serverTimeToExecute,
           });
@@ -903,6 +903,14 @@ export class HarmonyRoom {
         clients: this.room.getClients(),
       },
     });
+  }
+
+  private resolveRequestedExecutionTime(requestedServerTime?: number): number {
+    const now = Date.now();
+    if (Number.isFinite(requestedServerTime) && requestedServerTime! >= now + 120 && requestedServerTime! <= now + 2_000) {
+      return requestedServerTime!;
+    }
+    return this.room.getScheduledExecutionTime();
   }
 
   private isActiveParticipant(socket: RoomSocketAdapter): boolean {

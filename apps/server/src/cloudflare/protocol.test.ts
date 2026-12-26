@@ -52,6 +52,14 @@ describe("Cloudflare room request validation", () => {
     expect(WSRequestSchema.safeParse({ type: "SET_ROOM_TRANSPORT", transport: "LOCAL" }).success).toBe(false);
   });
 
+  it("accepts shared request IDs and requested server execution times for Pause/Seek", () => {
+    const requestId = "123e4567-e89b-42d3-a456-426614174000";
+    const requestedServerTime = Date.now() + 500;
+    expect(WSRequestSchema.safeParse({ type: "PAUSE", audioSource: "aural:track", trackTimeSeconds: 10, requestId, requestedServerTime }).success).toBe(true);
+    expect(WSRequestSchema.safeParse({ type: "SEEK", audioSource: "aural:track", trackTimeSeconds: 10, requestId, requestedServerTime }).success).toBe(true);
+    expect(WSRequestSchema.safeParse({ type: "SEEK", audioSource: "aural:track", trackTimeSeconds: -1, requestId }).success).toBe(false);
+  });
+
   it("validates an independent timeline seek packet", () => {
     expect(WSRequestSchema.safeParse({
       type: "SEEK",

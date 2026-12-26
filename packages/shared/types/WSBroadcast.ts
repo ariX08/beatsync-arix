@@ -6,6 +6,7 @@ import {
   PlayActionSchema,
   SeekActionSchema,
   SetPlaybackControlsSchema,
+  RoomTransportModeEnum,
 } from "./WSRequest";
 import { AudioSourceSchema, ChatMessageSchema, PositionSchema } from "./basic";
 
@@ -67,6 +68,11 @@ const LoadAudioSourceSchema = z.object({
   trackTimeSeconds: z.number().nonnegative().optional(),
   requestId: z.string().uuid().optional(),
 });
+
+const SetRoomTransportEventSchema = z.object({
+  type: z.literal("SET_ROOM_TRANSPORT"),
+  transport: RoomTransportModeEnum,
+});
 export type LoadAudioSourceType = z.infer<typeof LoadAudioSourceSchema>;
 
 const RoomEventSchema = z.object({
@@ -75,6 +81,7 @@ const RoomEventSchema = z.object({
     ClientChangeMessageSchema,
     SetAudioSourcesSchema,
     SetPlaybackControlsSchema,
+    SetRoomTransportEventSchema,
     ChatUpdateSchema,
     LoadAudioSourceSchema,
   ]),

@@ -62,12 +62,16 @@ export const PauseActionSchema = z.object({
   type: z.literal(ClientActionEnum.enum.PAUSE),
   audioSource: z.string(),
   trackTimeSeconds: z.number(),
+  requestId: z.string().uuid().optional(),
+  requestedServerTime: z.number().finite().optional(),
 });
 
 export const SeekActionSchema = z.object({
   type: z.literal(ClientActionEnum.enum.SEEK),
   audioSource: z.string(),
   trackTimeSeconds: z.number().finite().nonnegative(),
+  requestId: z.string().uuid().optional(),
+  requestedServerTime: z.number().finite().optional(),
 });
 
 const StartSpatialAudioSchema = z.object({
