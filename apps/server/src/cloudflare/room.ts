@@ -319,6 +319,27 @@ export class HarmonyRoom {
           return;
         }
 
+        case "SEEK": {
+          if (!this.canControlPlayback(adapter)) return;
+          if (!requestData.data.audioSource.startsWith("aural:")) {
+            this.sendError(adapter, "Harmony rooms accept opaque aural: track references only");
+            return;
+          }
+          const serverTimeToExecute = this.room.getScheduledExecutionTime();
+          const success = this.room.updatePlaybackScheduleSeek(requestData.data, serverTimeToExecute);
+          if (!success) {
+            this.sendError(adapter, "The room could not seek this track in its current playback state");
+            return;
+          }
+          this.broadcast({
+            type: "SCHEDULED_ACTION",
+            scheduledAction: requestData.data,
+            serverTimeToExecute,
+          });
+          await this.persistRoom();
+          return;
+        }
+
         case "PAUSE": {
           if (!this.canControlPlayback(adapter)) return;
           const serverTimeToExecute = this.room.getScheduledExecutionTime();
@@ -565,6 +586,7 @@ export class HarmonyRoom {
       REORDER_AUDIO_SOURCES: { maximum: 20, windowMs: 60_000 },
       PLAY: { maximum: 30, windowMs: 60_000 },
       PAUSE: { maximum: 30, windowMs: 60_000 },
+      SEEK: { maximum: 90, windowMs: 60_000 },
       SET_ADMIN: { maximum: 10, windowMs: 60_000 },
       SET_PLAYBACK_CONTROLS: { maximum: 10, windowMs: 60_000 },
       SYNC: { maximum: 20, windowMs: 60_000 },
