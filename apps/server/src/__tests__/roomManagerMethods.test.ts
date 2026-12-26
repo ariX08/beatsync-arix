@@ -347,6 +347,59 @@ describe("Harmony playback readiness barrier", () => {
   });
 });
 
+describe("Harmony timeline seek", () => {
+  it("updates a playing room anchor without changing its playing state", () => {
+    const room = new RoomManager(ROOM_ID, undefined, undefined, { harmonyMode: true });
+    room.addAudioSource({ url: AUDIO_URL });
+    room.addClient(createMockWs({ clientId: "client-1" }));
+    const startedAt = Date.now() - 2_000;
+    expect(room.updatePlaybackSchedulePlay(
+      { type: "PLAY", audioSource: AUDIO_URL, trackTimeSeconds: 10 },
+      startedAt,
+    )).toBe(true);
+
+    const seekAt = Date.now() + 500;
+    expect(room.updatePlaybackScheduleSeek(
+      { type: "SEEK", audioSource: AUDIO_URL, trackTimeSeconds: 42.5 },
+      seekAt,
+    )).toBe(true);
+    expect(room.getPlaybackState()).toEqual({
+      type: "playing",
+      audioSource: AUDIO_URL,
+      trackPositionSeconds: 42.5,
+      serverTimeToExecute: seekAt,
+    });
+  });
+
+  it("keeps a paused room paused when its timeline is moved", () => {
+    const room = new RoomManager(ROOM_ID, undefined, undefined, { harmonyMode: true });
+    room.addAudioSource({ url: AUDIO_URL });
+    room.addClient(createMockWs({ clientId: "client-1" }));
+
+    expect(room.updatePlaybackScheduleSeek(
+      { type: "SEEK", audioSource: AUDIO_URL, trackTimeSeconds: 18 },
+      Date.now() + 400,
+    )).toBe(true);
+    expect(room.getPlaybackState().type).toBe("paused");
+    expect(room.getPlaybackState().trackPositionSeconds).toBe(18);
+  });
+
+  it("rejects seeks to another track or while a different source is preparing", () => {
+    const room = new RoomManager(ROOM_ID, undefined, undefined, { harmonyMode: true });
+    room.addAudioSource({ url: AUDIO_URL });
+    room.addClient(createMockWs({ clientId: "client-1" }));
+    room.updatePlaybackSchedulePlay(
+      { type: "PLAY", audioSource: AUDIO_URL, trackTimeSeconds: 0 },
+      Date.now(),
+    );
+
+    expect(room.updatePlaybackScheduleSeek(
+      { type: "SEEK", audioSource: "aural:another-track", trackTimeSeconds: 12 },
+      Date.now() + 400,
+    )).toBe(false);
+  });
+});
+
 describe("syncClient", () => {
   beforeEach(() => {
     unicastMessages = [];
