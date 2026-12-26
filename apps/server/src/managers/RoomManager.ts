@@ -122,6 +122,7 @@ export class RoomManager {
   private readonly deleteRoomStorage?: () => Promise<void>;
   private onClientCountChange?: () => void;
   private onBecameEmpty?: () => void;
+  private onDeferredPlaybackScheduled?: () => void;
   private playbackState: RoomPlaybackState = INITIAL_PLAYBACK_STATE;
   private playbackControlsPermissions: PlaybackControlsPermissionsType = "ADMIN_ONLY";
   private globalVolume = 1.0;
@@ -143,6 +144,7 @@ export class RoomManager {
       harmonyMode?: boolean;
       heartbeatChecks?: boolean;
       deleteRoomStorage?: () => Promise<void>;
+      onDeferredPlaybackScheduled?: () => void;
     } = {}
   ) {
     this.onClientCountChange = onClientCountChange;
@@ -150,6 +152,7 @@ export class RoomManager {
     this.harmonyMode = options.harmonyMode ?? IS_HARMONY_MODE;
     this.heartbeatChecksEnabled = options.heartbeatChecks ?? true;
     this.deleteRoomStorage = options.deleteRoomStorage;
+    this.onDeferredPlaybackScheduled = options.onDeferredPlaybackScheduled;
     this.chatManager = new ChatManager({ roomId });
     if (IS_DEMO_MODE) {
       this.globalVolume = 0.8;
@@ -201,7 +204,7 @@ export class RoomManager {
       console.log(
         `Audio preparation timed out after ${RoomManager.AUDIO_LOAD_TIMEOUT_MS}ms in room ${this.roomId}; releasing the scheduled Play.`,
       );
-      this.executeScheduledPlay(server);
+      this.executeScheduledPlay(server, true);
     }, RoomManager.AUDIO_LOAD_TIMEOUT_MS);
 
     this.pendingPlay = {
@@ -293,7 +296,7 @@ export class RoomManager {
    * Execute the scheduled play after audio loading is complete
    * Could be called by either the timeout or explicitly because all clients loaded
    */
-  private executeScheduledPlay(server: BunServer): void {
+  private executeScheduledPlay(server: BunServer, fromTimeout = false): void {
     if (!this.pendingPlay) {
       return;
     }
@@ -301,6 +304,11 @@ export class RoomManager {
     const { playAction, requestId } = this.pendingPlay;
     this.clearAudioLoadingState();
     this.broadcastPlay(playAction, server, requestId);
+
+    // A timer callback is outside the normal WebSocket handler's awaited
+    // persistence path. Notify the Cloudflare adapter so the new authoritative
+    // playback snapshot is committed before this Durable Object can hibernate.
+    if (fromTimeout) this.onDeferredPlaybackScheduled?.();
   }
 
   /**
