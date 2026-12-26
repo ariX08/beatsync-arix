@@ -277,6 +277,53 @@ export class HarmonyRoom {
       return;
     }
 
+    if (parsed.type === "RTC_SIGNAL") {
+      const targetClientId = typeof parsed.targetClientId === "string" ? parsed.targetClientId : "";
+      const signalType = parsed.signalType;
+      const payload = parsed.payload;
+      const validClientId = /^[A-Za-z0-9._:-]{1,128}$/.test(targetClientId);
+      const validSignalType = signalType === "description" || signalType === "candidate";
+      if (!validClientId || targetClientId === adapter.data.clientId || !validSignalType ||
+          !payload || typeof payload !== "object" || Array.isArray(payload)) {
+        this.sendError(adapter, "Invalid peer connection signal");
+        return;
+      }
+
+      const serializedPayload = JSON.stringify(payload);
+      if (serializedPayload.length > 12_000) {
+        this.sendError(adapter, "Peer connection signal is too large");
+        return;
+      }
+      if (signalType === "description") {
+        const description = payload as Record<string, unknown>;
+        if ((description.type !== "offer" && description.type !== "answer") ||
+            typeof description.sdp !== "string" || description.sdp.length > 10_000) {
+          this.sendError(adapter, "Invalid peer connection description");
+          return;
+        }
+      } else {
+        const candidate = payload as Record<string, unknown>;
+        if (typeof candidate.candidate !== "string" || candidate.candidate.length > 8_000) {
+          this.sendError(adapter, "Invalid peer connection candidate");
+          return;
+        }
+      }
+
+      const targetSocket = this.currentSockets.get(targetClientId);
+      const targetAdapter = targetSocket ? this.adapterFor(targetSocket) : null;
+      if (!targetAdapter || !this.isActiveParticipant(adapter)) {
+        this.sendError(adapter, "Peer is not an active participant in this room");
+        return;
+      }
+      targetAdapter.send(JSON.stringify({
+        type: "RTC_SIGNAL",
+        fromClientId: adapter.data.clientId,
+        signalType,
+        payload,
+      }));
+      return;
+    }
+
     if (!HARMONY_ROOM_ACTIONS.has(parsed.type)) {
       this.sendError(adapter, "This action is disabled in Harmony room mode");
       return;
@@ -333,6 +380,7 @@ export class HarmonyRoom {
           }
           this.broadcast({
             type: "SCHEDULED_ACTION",
+            requestId: globalThis.crypto.randomUUID(),
             scheduledAction: requestData.data,
             serverTimeToExecute,
           });
@@ -350,6 +398,7 @@ export class HarmonyRoom {
           }
           this.broadcast({
             type: "SCHEDULED_ACTION",
+            requestId: globalThis.crypto.randomUUID(),
             scheduledAction: requestData.data,
             serverTimeToExecute,
           });
@@ -587,6 +636,7 @@ export class HarmonyRoom {
       PLAY: { maximum: 30, windowMs: 60_000 },
       PAUSE: { maximum: 30, windowMs: 60_000 },
       SEEK: { maximum: 90, windowMs: 60_000 },
+      RTC_SIGNAL: { maximum: 120, windowMs: 60_000 },
       SET_ADMIN: { maximum: 10, windowMs: 60_000 },
       SET_PLAYBACK_CONTROLS: { maximum: 10, windowMs: 60_000 },
       SYNC: { maximum: 20, windowMs: 60_000 },
