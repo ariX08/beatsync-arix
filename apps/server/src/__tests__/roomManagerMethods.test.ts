@@ -11,6 +11,7 @@ import type { BunServer, WSData } from "@/utils/websocket";
 
 let unicastMessages: { ws: ServerWebSocket<WSData>; message: WSUnicastType }[] = [];
 let broadcastMessages: { server: BunServer; roomId: string; message: WSBroadcastType }[] = [];
+let toClientMessages: { ws: ServerWebSocket<WSData>; message: WSBroadcastType }[] = [];
 
 mockR2();
 
@@ -22,6 +23,9 @@ void mock.module("@/utils/responses", () => ({
   ),
   sendUnicast: mock(({ ws, message }: { ws: ServerWebSocket<WSData>; message: WSUnicastType }) => {
     unicastMessages.push({ ws, message });
+  }),
+  sendToClient: mock(({ ws, message }: { ws: ServerWebSocket<WSData>; message: WSBroadcastType }) => {
+    toClientMessages.push({ ws, message });
   }),
   corsHeaders: {},
   jsonResponse: mock(() => new Response()),
@@ -197,6 +201,7 @@ describe("Harmony playback readiness barrier", () => {
   beforeEach(() => {
     unicastMessages = [];
     broadcastMessages = [];
+    toClientMessages = [];
   });
 
   it("waits for every client to CUED the matching source before scheduling Play", () => {
@@ -253,7 +258,7 @@ describe("Harmony playback readiness barrier", () => {
     const lateJoiner = createMockWs({ clientId: "client-2" });
     room.addClient(lateJoiner);
 
-    const prepare = unicastMessages.find((item) => item.ws === lateJoiner);
+    const prepare = toClientMessages.find((item) => item.ws === lateJoiner);
     expect(prepare?.message.type).toBe("ROOM_EVENT");
     if (!prepare || prepare.message.type !== "ROOM_EVENT") throw new Error("Expected prepare event");
     expect(prepare.message.event.type).toBe("LOAD_AUDIO_SOURCE");
