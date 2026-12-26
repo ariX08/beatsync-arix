@@ -295,11 +295,23 @@ export class HarmonyRoom {
             this.sendError(adapter, "Harmony rooms accept opaque aural: track references only");
             return;
           }
-          this.room.executeImmediatePlay(
+          this.room.initiateAudioSourceLoad(
             requestData.data as PlayActionType,
+            adapter.data.clientId,
             this.serverAdapter(),
+            { initiatorAlreadyLoaded: false, requireRequestId: true },
           );
           await this.persistRoom();
+          return;
+        }
+
+        case "AUDIO_SOURCE_LOADED": {
+          this.room.processClientLoadedAudioSource(
+            adapter.data.clientId,
+            this.serverAdapter(),
+            requestData.data.requestId,
+            requestData.data.source.url,
+          );
           return;
         }
 
