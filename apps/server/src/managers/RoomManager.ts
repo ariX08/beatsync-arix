@@ -86,6 +86,8 @@ interface PendingPlayState {
   timeout: NodeJS.Timeout;
   playAction: PlayActionType;
   initiatorClientId: string;
+  requestId: string;
+  requireRequestId: boolean;
   server: BunServer;
 }
 
@@ -175,34 +177,43 @@ export class RoomManager {
   /**
    * Initiate audio source loading for all clients before playback
    */
-  initiateAudioSourceLoad(playAction: PlayActionType, initiatorClientId: string, server: BunServer): void {
-    // Clear any existing loading state
+  initiateAudioSourceLoad(
+    playAction: PlayActionType,
+    initiatorClientId: string,
+    server: BunServer,
+    options: { initiatorAlreadyLoaded?: boolean; requireRequestId?: boolean } = {},
+  ): string | null {
+    // A newer Play owns the preparation slot. Older acknowledgements are
+    // invalidated before the next request is announced.
     this.clearAudioLoadingState();
 
-    // Find the audio source to load
     const audioSource = this.audioSources.find((source) => source.url === playAction.audioSource);
-
     if (!audioSource) {
       console.warn(`Cannot load non-existent audio source: ${playAction.audioSource}`);
-      return;
+      return null;
     }
 
-    // Set up timeout to execute play even if some clients don't respond
+    const requestId = globalThis.crypto.randomUUID();
+    const clientsLoaded = new Set<string>();
+    if (options.initiatorAlreadyLoaded !== false) clientsLoaded.add(initiatorClientId);
+
     const timeout = setTimeout(() => {
-      console.log(`Audio loading timeout reached after ${RoomManager.AUDIO_LOAD_TIMEOUT_MS}ms. Proceeding with play.`);
+      console.log(
+        `Audio preparation timed out after ${RoomManager.AUDIO_LOAD_TIMEOUT_MS}ms in room ${this.roomId}; releasing the scheduled Play.`,
+      );
       this.executeScheduledPlay(server);
     }, RoomManager.AUDIO_LOAD_TIMEOUT_MS);
 
-    // Store pending play state
     this.pendingPlay = {
-      clientsLoaded: new Set([initiatorClientId]),
+      clientsLoaded,
       timeout,
       playAction,
       initiatorClientId,
+      requestId,
+      requireRequestId: options.requireRequestId ?? false,
       server,
     };
 
-    // Broadcast LOAD_AUDIO_SOURCE to all clients
     sendBroadcast({
       server,
       roomId: this.roomId,
@@ -211,11 +222,14 @@ export class RoomManager {
         event: {
           type: "LOAD_AUDIO_SOURCE",
           audioSourceToPlay: audioSource,
+          trackTimeSeconds: playAction.trackTimeSeconds,
+          requestId,
         },
       },
     });
 
-    console.log(`Initiated audio loading for ${audioSource.url} in room ${this.roomId}`);
+    console.log(`Initiated audio source preparation for ${audioSource.url} in room ${this.roomId}`);
+    return requestId;
   }
 
   allClientsLoadedPendingSource(): boolean {
@@ -236,7 +250,12 @@ export class RoomManager {
   /**
    * Process when a client reports they've loaded the audio source
    */
-  processClientLoadedAudioSource(clientId: string, server: BunServer): void {
+  processClientLoadedAudioSource(
+    clientId: string,
+    server: BunServer,
+    requestId?: string,
+    sourceUrl?: string,
+  ): void {
     if (IS_DEMO_MODE) {
       this.serverRef = server;
       this.demoAudioReadyClients.add(clientId);
@@ -244,23 +263,24 @@ export class RoomManager {
       return;
     }
 
-    if (!this.pendingPlay) {
-      console.warn(
-        `Room ${this.roomId}: Client ${clientId} reported audio source loaded, but no pending play state found`
-      );
-      return;
-    }
+    const pending = this.pendingPlay;
+    if (!pending || !this.clientData.has(clientId)) return;
 
-    // Add client to loaded set
-    this.pendingPlay.clientsLoaded.add(clientId);
+    // Harmony acknowledgements must match both the active preparation ID and
+    // the opaque source URL. This rejects delayed CUED events from older plays.
+    if (pending.requireRequestId && requestId !== pending.requestId) return;
+    if (requestId !== undefined && requestId !== pending.requestId) return;
+    if (pending.requireRequestId && sourceUrl !== pending.playAction.audioSource) return;
+    if (sourceUrl !== undefined && sourceUrl !== pending.playAction.audioSource) return;
 
-    const loadedCount = this.pendingPlay.clientsLoaded.size;
+    pending.clientsLoaded.add(clientId);
+
+    const loadedCount = pending.clientsLoaded.size;
     const totalCount = this.getClients().length;
-    console.log(`Room ${this.roomId}: ${loadedCount}/${totalCount} clients loaded audio`);
+    console.log(`Room ${this.roomId}: ${loadedCount}/${totalCount} clients prepared playback`);
 
-    // Check if all active clients have loaded
     if (this.allClientsLoadedPendingSource()) {
-      console.log(`Room ${this.roomId}: All clients loaded. Starting playback.`);
+      console.log(`Room ${this.roomId}: All active clients prepared. Scheduling playback.`);
       this.executeScheduledPlay(server);
     }
   }
@@ -278,9 +298,9 @@ export class RoomManager {
       return;
     }
 
-    const { playAction } = this.pendingPlay;
+    const { playAction, requestId } = this.pendingPlay;
     this.clearAudioLoadingState();
-    this.broadcastPlay(playAction, server);
+    this.broadcastPlay(playAction, server, requestId);
   }
 
   /**
@@ -288,10 +308,12 @@ export class RoomManager {
    * Used in demo mode where audio is pre-cached on clients.
    */
   executeImmediatePlay(playAction: PlayActionType, server: BunServer): void {
+    // Explicit immediate actions supersede any previous preparation request.
+    this.clearAudioLoadingState();
     this.broadcastPlay(playAction, server);
   }
 
-  private broadcastPlay(playAction: PlayActionType, server: BunServer): void {
+  private broadcastPlay(playAction: PlayActionType, server: BunServer, requestId?: string): void {
     const serverTimeToExecute = this.getScheduledExecutionTime();
     const success = this.updatePlaybackSchedulePlay(playAction, serverTimeToExecute);
 
@@ -303,6 +325,7 @@ export class RoomManager {
           type: "SCHEDULED_ACTION",
           scheduledAction: playAction,
           serverTimeToExecute,
+          ...(requestId ? { requestId } : {}),
         },
       });
       console.log(`Scheduled play for ${playAction.audioSource} in room ${this.roomId}`);
@@ -887,6 +910,9 @@ export class RoomManager {
   }
 
   updatePlaybackSchedulePause(pauseSchema: PauseActionType, serverTimeToExecute: number): boolean {
+    // An explicit Pause supersedes a Play that has not yet passed readiness.
+    this.clearAudioLoadingState();
+
     // Validate that the audio source exists in the room (if provided)
     // Pause can reference a track that might have been deleted, which is ok
     // But we should validate if the track is specified
