@@ -146,6 +146,7 @@ export const SendChatMessageSchema = z.object({
 export const AudioSourceLoadedSchema = z.object({
   type: z.literal(ClientActionEnum.enum.AUDIO_SOURCE_LOADED),
   source: AudioSourceSchema,
+  requestId: z.string().uuid().optional(),
 });
 
 export const AddAudioSourceSchema = z.object({
