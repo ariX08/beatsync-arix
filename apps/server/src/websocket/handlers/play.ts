@@ -6,10 +6,18 @@ import type { HandlerFunction } from "@/websocket/types";
 export const handlePlay: HandlerFunction<ExtractWSRequestFrom["PLAY"]> = ({ ws, message, server }) => {
   const { room } = requireCanMutate(ws);
 
-  if (IS_DEMO_MODE || (IS_HARMONY_MODE && message.audioSource.startsWith("aural:"))) {
-    // Harmony clients own playback through their YouTube IFrame. The server
-    // only schedules and broadcasts the command; it never loads or relays audio.
+  if (IS_DEMO_MODE) {
     room.executeImmediatePlay(message, server);
+    return;
+  }
+
+  if (IS_HARMONY_MODE && message.audioSource.startsWith("aural:")) {
+    // Every Harmony YouTube IFrame must acknowledge CUED before the room
+    // chooses its common playback deadline, including the initiating device.
+    room.initiateAudioSourceLoad(message, ws.data.clientId, server, {
+      initiatorAlreadyLoaded: false,
+      requireRequestId: true,
+    });
     return;
   }
 
