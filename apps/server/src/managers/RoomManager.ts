@@ -16,6 +16,7 @@ import type {
   SeekActionType,
   PlaybackControlsPermissionsEnum,
   PlaybackControlsPermissionsType,
+  RoomTransportModeType,
   PositionType,
   RoomType,
   WSBroadcastType,
@@ -57,6 +58,7 @@ const RoomBackupSchema = z.object({
     .max(LOW_PASS_CONSTANTS.MAX_FREQ)
     .default(LOW_PASS_CONSTANTS.MAX_FREQ),
   playbackState: RoomPlaybackStateSchema,
+  transportMode: z.enum(["SERVER", "PEER"]).optional().default("SERVER"),
   chat: z
     .object({
       messages: z.array(ChatMessageSchema),
@@ -126,6 +128,7 @@ export class RoomManager {
   private onDeferredPlaybackScheduled?: () => void;
   private playbackState: RoomPlaybackState = INITIAL_PLAYBACK_STATE;
   private playbackControlsPermissions: PlaybackControlsPermissionsType = "ADMIN_ONLY";
+  private transportMode: RoomTransportModeType = "SERVER";
   private globalVolume = 1.0;
   private lowPassFreq: number = LOW_PASS_CONSTANTS.MAX_FREQ; // Default bypassed (full spectrum)
   private isMetronomeEnabled = false;
@@ -349,6 +352,14 @@ export class RoomManager {
 
   getPlaybackControlsPermissions(): PlaybackControlsPermissionsType {
     return this.playbackControlsPermissions;
+  }
+
+  setTransportMode(mode: RoomTransportModeType): void {
+    this.transportMode = mode;
+  }
+
+  getTransportMode(): RoomTransportModeType {
+    return this.transportMode;
   }
 
   getPlaybackState(): RoomPlaybackState {
@@ -1008,6 +1019,13 @@ export class RoomManager {
   }
 
   syncClient(ws: ServerWebSocket<WSData>): void {
+    sendUnicast({
+      ws,
+      message: {
+        type: "ROOM_EVENT",
+        event: { type: "SET_ROOM_TRANSPORT", transport: this.transportMode },
+      },
+    });
     // A client has joined late, and needs to sync with the room
     // Predict where the playback state will be after the dynamic scheduling delay
     // And make client play at that position then
@@ -1084,6 +1102,7 @@ export class RoomManager {
       globalVolume: this.globalVolume,
       lowPassFreq: this.lowPassFreq,
       playbackState: this.playbackState,
+      transportMode: this.transportMode,
       chat: {
         messages: this.chatManager.getFullHistory(),
         nextMessageId: this.chatManager.getNextMessageId(),
