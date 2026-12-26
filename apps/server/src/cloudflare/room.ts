@@ -37,6 +37,7 @@ type DurableObjectStateLike = {
   storage: DurableObjectStorageLike;
   acceptWebSocket(socket: HibernatableWebSocket): void;
   getWebSockets(): HibernatableWebSocket[];
+  waitUntil?(promise: Promise<unknown>): void;
   blockConcurrencyWhile<T>(callback: () => Promise<T>): Promise<T>;
 };
 
@@ -312,6 +313,9 @@ export class HarmonyRoom {
             requestData.data.requestId,
             requestData.data.source.url,
           );
+          // Persist the updated authoritative playback anchor if this was the
+          // final readiness acknowledgement that released the common start.
+          await this.persistRoom();
           return;
         }
 
@@ -610,6 +614,14 @@ export class HarmonyRoom {
     return new RoomManager(this.roomId, undefined, undefined, {
       harmonyMode: true,
       heartbeatChecks: false,
+      onDeferredPlaybackScheduled: () => {
+        const persistence = this.persistRoom().catch((error) => {
+          console.error("[Cloudflare Harmony room] Deferred playback persistence failed:", error);
+        });
+        // Durable Object pending I/O already prevents eviction. waitUntil is
+        // used when available to make this timer-originated write explicit.
+        this.ctx.waitUntil?.(persistence);
+      },
     });
   }
 
