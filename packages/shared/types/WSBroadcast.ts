@@ -4,6 +4,7 @@ import {
   LocationSchema,
   PauseActionSchema,
   PlayActionSchema,
+  SeekActionSchema,
   SetPlaybackControlsSchema,
 } from "./WSRequest";
 import { AudioSourceSchema, ChatMessageSchema, PositionSchema } from "./basic";
@@ -129,6 +130,7 @@ export const ScheduledActionSchema = z.object({
   scheduledAction: z.discriminatedUnion("type", [
     PlayActionSchema,
     PauseActionSchema,
+    SeekActionSchema,
     SpatialConfigSchema,
     StopSpatialAudioSchema,
     GlobalVolumeConfigSchema,
