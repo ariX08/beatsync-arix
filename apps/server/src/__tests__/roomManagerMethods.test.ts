@@ -213,7 +213,7 @@ describe("Harmony playback readiness barrier", () => {
       { initiatorAlreadyLoaded: false, requireRequestId: true },
     );
 
-    expect(requestId).toBeString();
+    expect(typeof requestId).toBe("string");
     const prepare = broadcastMessages.find((item) => item.message.type === "ROOM_EVENT");
     if (!prepare || prepare.message.type !== "ROOM_EVENT") throw new Error("Expected LOAD_AUDIO_SOURCE");
     expect(prepare.message.event.type).toBe("LOAD_AUDIO_SOURCE");
@@ -238,6 +238,56 @@ describe("Harmony playback readiness barrier", () => {
     expect(scheduled.message.requestId).toBe(requestId);
   });
 
+  it("re-prepares a participant who joins while a Play is waiting for readiness", () => {
+    const room = new RoomManager(ROOM_ID, undefined, undefined, { harmonyMode: true });
+    room.addAudioSource({ url: AUDIO_URL });
+    room.addClient(createMockWs({ clientId: "client-1" }));
+    const server = createMockServer();
+    const requestId = room.initiateAudioSourceLoad(
+      { type: "PLAY", audioSource: AUDIO_URL, trackTimeSeconds: 6 },
+      "client-1",
+      server,
+      { initiatorAlreadyLoaded: false, requireRequestId: true },
+    );
+
+    const lateJoiner = createMockWs({ clientId: "client-2" });
+    room.addClient(lateJoiner);
+
+    const prepare = unicastMessages.find((item) => item.ws === lateJoiner);
+    expect(prepare?.message.type).toBe("ROOM_EVENT");
+    if (!prepare || prepare.message.type !== "ROOM_EVENT") throw new Error("Expected prepare event");
+    expect(prepare.message.event.type).toBe("LOAD_AUDIO_SOURCE");
+    if (prepare.message.event.type !== "LOAD_AUDIO_SOURCE") throw new Error("Expected load event");
+    expect(prepare.message.event.requestId).toBe(requestId);
+    expect(prepare.message.event.trackTimeSeconds).toBe(6);
+
+    room.processClientLoadedAudioSource("client-1", server, requestId!, AUDIO_URL);
+    expect(broadcastMessages.some((item) => item.message.type === "SCHEDULED_ACTION")).toBe(false);
+    room.processClientLoadedAudioSource("client-2", server, requestId!, AUDIO_URL);
+    expect(broadcastMessages.some((item) => item.message.type === "SCHEDULED_ACTION")).toBe(true);
+  });
+
+  it("does not cancel pending playback when a rejected Pause references a missing source", () => {
+    const room = new RoomManager(ROOM_ID, undefined, undefined, { harmonyMode: true });
+    room.addAudioSource({ url: AUDIO_URL });
+    room.addClient(createMockWs({ clientId: "client-1" }));
+    const server = createMockServer();
+    const requestId = room.initiateAudioSourceLoad(
+      { type: "PLAY", audioSource: AUDIO_URL, trackTimeSeconds: 0 },
+      "client-1",
+      server,
+      { initiatorAlreadyLoaded: false, requireRequestId: true },
+    );
+
+    expect(room.updatePlaybackSchedulePause(
+      { type: "PAUSE", audioSource: "aural:missing", trackTimeSeconds: 0 },
+      Date.now() + 400,
+    )).toBe(false);
+
+    room.processClientLoadedAudioSource("client-1", server, requestId!, AUDIO_URL);
+    expect(broadcastMessages.some((item) => item.message.type === "SCHEDULED_ACTION")).toBe(true);
+  });
+
   it("cancels a pending Play when Pause supersedes preparation", () => {
     const room = new RoomManager(ROOM_ID, undefined, undefined, { harmonyMode: true });
     room.addAudioSource({ url: AUDIO_URL });
@@ -250,7 +300,7 @@ describe("Harmony playback readiness barrier", () => {
       server,
       { initiatorAlreadyLoaded: false, requireRequestId: true },
     );
-    expect(requestId).toBeString();
+    expect(typeof requestId).toBe("string");
 
     expect(room.updatePlaybackSchedulePause(
       { type: "PAUSE", audioSource: AUDIO_URL, trackTimeSeconds: 4 },
