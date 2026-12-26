@@ -4,6 +4,7 @@ import type { HandlerFunction } from "@/websocket/types";
 
 export const handleAudioSourceLoaded: HandlerFunction<ExtractWSRequestFrom["AUDIO_SOURCE_LOADED"]> = ({
   ws,
+  message,
   server,
 }) => {
   const { room } = requireRoom(ws);
