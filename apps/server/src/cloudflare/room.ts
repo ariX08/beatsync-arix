@@ -564,6 +564,7 @@ export class HarmonyRoom {
       SET_ADMIN: { maximum: 10, windowMs: 60_000 },
       SET_PLAYBACK_CONTROLS: { maximum: 10, windowMs: 60_000 },
       SYNC: { maximum: 20, windowMs: 60_000 },
+      AUDIO_SOURCE_LOADED: { maximum: 60, windowMs: 60_000 },
     };
     const limit = policy[action];
     if (!limit) return false;
