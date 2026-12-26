@@ -4,6 +4,7 @@ import type {
   ExtractWSRequestFrom,
   PlayActionType,
   PlaybackControlsPermissionsType,
+  RoomTransportModeType,
 } from "@beatsync/shared";
 import {
   HARMONY_ROOM_ACTIONS,
@@ -75,6 +76,7 @@ declare const WebSocketPair: {
 const ROOM_BACKUP_KEY = "harmony-room-backup:v1";
 const ROOM_HOST_CLIENT_KEY = "harmony-room-host-client:v1";
 const ROOM_PLAYBACK_PERMISSION_KEY = "harmony-room-playback-permission:v1";
+const ROOM_TRANSPORT_MODE_KEY = "harmony-room-transport-mode:v1";
 const ROOM_RETENTION_MS = 24 * 60 * 60 * 1000;
 const MAX_CHAT_LENGTH = 500;
 
@@ -107,6 +109,7 @@ export class HarmonyRoom {
   private readonly adapters = new Map<HibernatableWebSocket, RoomSocketAdapter>();
   private readonly currentSockets = new Map<string, HibernatableWebSocket>();
   private readonly messageRates = new Map<string, Map<string, { bucket: number; count: number }>>();
+  private transportMode: RoomTransportModeType = "SERVER";
 
   constructor(
     private readonly ctx: DurableObjectStateLike,
@@ -497,6 +500,20 @@ export class HarmonyRoom {
           return;
         }
 
+        case "SET_ROOM_TRANSPORT": {
+          if (!this.isHost(adapter)) {
+            this.sendError(adapter, "Only the room host can change playback transport");
+            return;
+          }
+          this.transportMode = requestData.data.transport;
+          await this.ctx.storage.put(ROOM_TRANSPORT_MODE_KEY, this.transportMode);
+          this.broadcast({
+            type: "ROOM_EVENT",
+            event: { type: "SET_ROOM_TRANSPORT", transport: this.transportMode },
+          });
+          return;
+        }
+
         case "SEND_CHAT_MESSAGE": {
           const text = requestData.data.text.trim();
           if (!text) return;
@@ -549,6 +566,14 @@ export class HarmonyRoom {
       this.currentSockets.delete(attachment.clientId);
       this.messageRates.delete(attachment.clientId);
       this.room.removeClient(attachment.clientId);
+      if (attachment.isCreator && this.transportMode === "PEER") {
+        this.transportMode = "SERVER";
+        await this.ctx.storage.put(ROOM_TRANSPORT_MODE_KEY, this.transportMode);
+        this.broadcast({
+          type: "ROOM_EVENT",
+          event: { type: "SET_ROOM_TRANSPORT", transport: this.transportMode },
+        });
+      }
       this.broadcastClientChange();
       await this.persistRoom();
 
@@ -575,6 +600,14 @@ export class HarmonyRoom {
       this.currentSockets.delete(attachment.clientId);
       this.messageRates.delete(attachment.clientId);
       this.room.removeClient(attachment.clientId);
+      if (attachment.isCreator && this.transportMode === "PEER") {
+        this.transportMode = "SERVER";
+        await this.ctx.storage.put(ROOM_TRANSPORT_MODE_KEY, this.transportMode);
+        this.broadcast({
+          type: "ROOM_EVENT",
+          event: { type: "SET_ROOM_TRANSPORT", transport: this.transportMode },
+        });
+      }
       this.broadcastClientChange();
       await this.persistRoom();
 
@@ -640,6 +673,7 @@ export class HarmonyRoom {
       RTC_SIGNAL: { maximum: 120, windowMs: 60_000 },
       SET_ADMIN: { maximum: 10, windowMs: 60_000 },
       SET_PLAYBACK_CONTROLS: { maximum: 10, windowMs: 60_000 },
+      SET_ROOM_TRANSPORT: { maximum: 10, windowMs: 60_000 },
       SYNC: { maximum: 20, windowMs: 60_000 },
       AUDIO_SOURCE_LOADED: { maximum: 60, windowMs: 60_000 },
     };
@@ -726,6 +760,8 @@ export class HarmonyRoom {
     if (savedPermission === "ADMIN_ONLY" || savedPermission === "EVERYONE") {
       this.room.setPlaybackControls(savedPermission);
     }
+    const savedTransportMode = await this.ctx.storage.get<unknown>(ROOM_TRANSPORT_MODE_KEY);
+    this.transportMode = savedTransportMode === "PEER" ? "PEER" : "SERVER";
 
     // Restore admins first so the first-connected-client rule does not transfer
     // room ownership to an arbitrary participant after Durable Object hibernation.
@@ -820,6 +856,13 @@ export class HarmonyRoom {
       event: {
         type: "SET_PLAYBACK_CONTROLS",
         permissions: this.room.getPlaybackControlsPermissions(),
+      },
+    });
+    this.sendToClient(socket, {
+      type: "ROOM_EVENT",
+      event: {
+        type: "SET_ROOM_TRANSPORT",
+        transport: this.transportMode,
       },
     });
 

@@ -37,12 +37,19 @@ describe("Cloudflare room request validation", () => {
     expect(HARMONY_ROOM_ACTIONS.has("NTP_REQUEST")).toBe(true);
     expect(HARMONY_ROOM_ACTIONS.has("PLAY")).toBe(true);
     expect(HARMONY_ROOM_ACTIONS.has("SEEK")).toBe(true);
+    expect(HARMONY_ROOM_ACTIONS.has("SET_ROOM_TRANSPORT")).toBe(true);
     expect(HARMONY_ROOM_ACTIONS.has("AUDIO_SOURCE_LOADED")).toBe(true);
     expect(HARMONY_ROOM_ACTIONS.has("ADD_AUDIO_SOURCE")).toBe(true);
     expect(HARMONY_ROOM_ACTIONS.has("SET_ADMIN")).toBe(true);
     expect(HARMONY_ROOM_ACTIONS.has("SET_PLAYBACK_CONTROLS")).toBe(true);
     expect(HARMONY_ROOM_ACTIONS.has("STREAM_MUSIC")).toBe(false);
     expect(HARMONY_ROOM_ACTIONS.has("SET_GLOBAL_VOLUME")).toBe(false);
+  });
+
+  it("validates the host-selectable room transport packet", () => {
+    expect(WSRequestSchema.safeParse({ type: "SET_ROOM_TRANSPORT", transport: "SERVER" }).success).toBe(true);
+    expect(WSRequestSchema.safeParse({ type: "SET_ROOM_TRANSPORT", transport: "PEER" }).success).toBe(true);
+    expect(WSRequestSchema.safeParse({ type: "SET_ROOM_TRANSPORT", transport: "LOCAL" }).success).toBe(false);
   });
 
   it("validates an independent timeline seek packet", () => {
