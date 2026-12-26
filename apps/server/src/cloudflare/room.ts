@@ -297,14 +297,14 @@ export class HarmonyRoom {
       }
       if (signalType === "description") {
         const description = payload as Record<string, unknown>;
-        if ((description.type !== "offer" && description.type !== "answer") ||
-            typeof description.sdp !== "string" || description.sdp.length > 10_000) {
+        if ((description["type"] !== "offer" && description["type"] !== "answer") ||
+            typeof description["sdp"] !== "string" || description["sdp"].length > 10_000) {
           this.sendError(adapter, "Invalid peer connection description");
           return;
         }
       } else {
         const candidate = payload as Record<string, unknown>;
-        if (typeof candidate.candidate !== "string" || candidate.candidate.length > 8_000) {
+        if (typeof candidate["candidate"] !== "string" || candidate["candidate"].length > 8_000) {
           this.sendError(adapter, "Invalid peer connection candidate");
           return;
         }
