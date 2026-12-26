@@ -16,6 +16,7 @@ export const ClientActionEnum = z.enum([
   "PLAY",
   "PAUSE",
   "SEEK",
+  "SET_ROOM_TRANSPORT",
   "NTP_REQUEST",
   "START_SPATIAL_AUDIO",
   "STOP_SPATIAL_AUDIO",
@@ -61,12 +62,16 @@ export const PauseActionSchema = z.object({
   type: z.literal(ClientActionEnum.enum.PAUSE),
   audioSource: z.string(),
   trackTimeSeconds: z.number(),
+  requestId: z.string().uuid().optional(),
+  requestedServerTime: z.number().finite().optional(),
 });
 
 export const SeekActionSchema = z.object({
   type: z.literal(ClientActionEnum.enum.SEEK),
   audioSource: z.string(),
   trackTimeSeconds: z.number().finite().nonnegative(),
+  requestId: z.string().uuid().optional(),
+  requestedServerTime: z.number().finite().optional(),
 });
 
 const StartSpatialAudioSchema = z.object({
@@ -121,6 +126,14 @@ export type PlaybackControlsPermissionsType = z.infer<typeof PlaybackControlsPer
 export const SetPlaybackControlsSchema = z.object({
   type: z.literal(ClientActionEnum.enum.SET_PLAYBACK_CONTROLS),
   permissions: PlaybackControlsPermissionsEnum,
+});
+
+export const RoomTransportModeEnum = z.enum(["SERVER", "PEER"]);
+export type RoomTransportModeType = z.infer<typeof RoomTransportModeEnum>;
+
+export const SetRoomTransportSchema = z.object({
+  type: z.literal(ClientActionEnum.enum.SET_ROOM_TRANSPORT),
+  transport: RoomTransportModeEnum,
 });
 
 export const SendLocationSchema = z.object({
@@ -193,6 +206,7 @@ export const WSRequestSchema = z.discriminatedUnion("type", [
   ClientRequestSyncSchema,
   SetAdminSchema,
   SetPlaybackControlsSchema,
+  SetRoomTransportSchema,
   SendLocationSchema,
   LoadDefaultTracksSchema,
   DeleteAudioSourcesSchema,

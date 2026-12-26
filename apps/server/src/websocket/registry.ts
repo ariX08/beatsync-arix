@@ -8,6 +8,7 @@ import { handleSendChatMessage } from "@/websocket/handlers/handleSendChatMessag
 import { handleSendIp } from "@/websocket/handlers/handleSendIp";
 import { handleSetAdmin } from "@/websocket/handlers/handleSetAdmin";
 import { handleSetPlaybackControls } from "@/websocket/handlers/handleSetPlaybackControls";
+import { handleSetRoomTransport } from "@/websocket/handlers/handleSetRoomTransport";
 import { handleStreamMusic } from "@/websocket/handlers/handleStreamMusic";
 import { handleMoveClient } from "@/websocket/handlers/moveClient";
 import { handleNTPRequest } from "@/websocket/handlers/ntpRequest";
@@ -98,6 +99,11 @@ export const WS_REGISTRY: WebsocketRegistry = {
   [ClientActionEnum.enum.SET_PLAYBACK_CONTROLS]: {
     handle: handleSetPlaybackControls,
     description: "Set playback controls for a room",
+  },
+
+  [ClientActionEnum.enum.SET_ROOM_TRANSPORT]: {
+    handle: handleSetRoomTransport,
+    description: "Set the host-selected room playback transport",
   },
 
   [ClientActionEnum.enum.SEND_IP]: {
