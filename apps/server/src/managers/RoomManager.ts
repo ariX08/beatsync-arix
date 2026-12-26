@@ -1019,13 +1019,15 @@ export class RoomManager {
   }
 
   syncClient(ws: ServerWebSocket<WSData>): void {
-    sendUnicast({
-      ws,
-      message: {
-        type: "ROOM_EVENT",
-        event: { type: "SET_ROOM_TRANSPORT", transport: this.transportMode },
-      },
-    });
+    if (this.transportMode === "PEER") {
+      sendUnicast({
+        ws,
+        message: {
+          type: "ROOM_EVENT",
+          event: { type: "SET_ROOM_TRANSPORT", transport: this.transportMode },
+        },
+      });
+    }
     // A client has joined late, and needs to sync with the room
     // Predict where the playback state will be after the dynamic scheduling delay
     // And make client play at that position then
