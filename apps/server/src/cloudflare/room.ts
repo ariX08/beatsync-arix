@@ -703,6 +703,20 @@ export class HarmonyRoom {
       });
     }
 
+    // A paused room has no future SCHEDULED_ACTION. Send its retained track
+    // and seek position explicitly so late joiners and reconnecting clients
+    // restore the same paused state instead of appearing to have an empty deck.
+    if (playback.type === "paused" && playback.audioSource) {
+      this.sendToClient(socket, {
+        type: "ROOM_EVENT",
+        event: {
+          type: "PLAYBACK_SNAPSHOT",
+          audioSource: playback.audioSource,
+          trackTimeSeconds: playback.trackPositionSeconds,
+        },
+      });
+    }
+
     this.sendToClient(socket, {
       type: "ROOM_EVENT",
       event: {
