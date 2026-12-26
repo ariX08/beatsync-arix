@@ -223,7 +223,7 @@ describe("Harmony playback readiness barrier", () => {
     if (!prepare || prepare.message.type !== "ROOM_EVENT") throw new Error("Expected LOAD_AUDIO_SOURCE");
     expect(prepare.message.event.type).toBe("LOAD_AUDIO_SOURCE");
     if (prepare.message.event.type !== "LOAD_AUDIO_SOURCE") throw new Error("Expected LOAD_AUDIO_SOURCE event");
-    expect(prepare.message.event.requestId).toBe(requestId);
+    expect(prepare.message.event.requestId).toBe(requestId!);
     expect(prepare.message.event.trackTimeSeconds).toBe(12);
     expect(broadcastMessages.some((item) => item.message.type === "SCHEDULED_ACTION")).toBe(false);
 
@@ -240,7 +240,7 @@ describe("Harmony playback readiness barrier", () => {
     const scheduled = broadcastMessages.find((item) => item.message.type === "SCHEDULED_ACTION");
     expect(scheduled?.message.type).toBe("SCHEDULED_ACTION");
     if (!scheduled || scheduled.message.type !== "SCHEDULED_ACTION") throw new Error("Expected scheduled Play");
-    expect(scheduled.message.requestId).toBe(requestId);
+    expect(scheduled.message.requestId).toBe(requestId!);
   });
 
   it("re-prepares a participant who joins while a Play is waiting for readiness", () => {
@@ -263,7 +263,7 @@ describe("Harmony playback readiness barrier", () => {
     if (!prepare || prepare.message.type !== "ROOM_EVENT") throw new Error("Expected prepare event");
     expect(prepare.message.event.type).toBe("LOAD_AUDIO_SOURCE");
     if (prepare.message.event.type !== "LOAD_AUDIO_SOURCE") throw new Error("Expected load event");
-    expect(prepare.message.event.requestId).toBe(requestId);
+    expect(prepare.message.event.requestId).toBe(requestId!);
     expect(prepare.message.event.trackTimeSeconds).toBe(6);
 
     room.processClientLoadedAudioSource("client-1", server, requestId!, AUDIO_URL);
@@ -343,7 +343,7 @@ describe("Harmony playback readiness barrier", () => {
     room.processClientLoadedAudioSource("client-1", server, secondRequestId!, AUDIO_URL);
     const scheduled = broadcastMessages.find((item) => item.message.type === "SCHEDULED_ACTION");
     if (!scheduled || scheduled.message.type !== "SCHEDULED_ACTION") throw new Error("Expected scheduled Play");
-    expect(scheduled.message.requestId).toBe(secondRequestId);
+    expect(scheduled.message.requestId).toBe(secondRequestId!);
   });
 });
 
