@@ -63,6 +63,8 @@ export type ChatUpdateType = z.infer<typeof ChatUpdateSchema>;
 const LoadAudioSourceSchema = z.object({
   type: z.literal("LOAD_AUDIO_SOURCE"),
   audioSourceToPlay: AudioSourceSchema,
+  trackTimeSeconds: z.number().nonnegative().optional(),
+  requestId: z.string().uuid().optional(),
 });
 export type LoadAudioSourceType = z.infer<typeof LoadAudioSourceSchema>;
 
@@ -123,6 +125,7 @@ export type StreamJobUpdateType = z.infer<typeof StreamJobUpdateSchema>;
 export const ScheduledActionSchema = z.object({
   type: z.literal(ServerActionEnum.enum.SCHEDULED_ACTION),
   serverTimeToExecute: z.number(),
+  requestId: z.string().uuid().optional(),
   scheduledAction: z.discriminatedUnion("type", [
     PlayActionSchema,
     PauseActionSchema,
