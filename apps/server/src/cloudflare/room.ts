@@ -278,9 +278,10 @@ export class HarmonyRoom {
     }
 
     if (parsed.type === "RTC_SIGNAL") {
-      const targetClientId = typeof parsed.targetClientId === "string" ? parsed.targetClientId : "";
-      const signalType = parsed.signalType;
-      const payload = parsed.payload;
+      const signal = parsed as Record<string, unknown>;
+      const targetClientId = typeof signal["targetClientId"] === "string" ? signal["targetClientId"] : "";
+      const signalType = signal["signalType"];
+      const payload = signal["payload"];
       const validClientId = /^[A-Za-z0-9._:-]{1,128}$/.test(targetClientId);
       const validSignalType = signalType === "description" || signalType === "candidate";
       if (!validClientId || targetClientId === adapter.data.clientId || !validSignalType ||
