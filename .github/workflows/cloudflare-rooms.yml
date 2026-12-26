@@ -55,6 +55,10 @@ jobs:
         working-directory: apps/server
         run: bun test src/cloudflare/*.test.ts
 
+      - name: Test room playback coordination
+        working-directory: apps/server
+        run: bun test src/__tests__/roomManagerMethods.test.ts
+
       - name: Type-check server package
         working-directory: apps/server
         run: bun run type-check

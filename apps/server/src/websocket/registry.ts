@@ -12,6 +12,7 @@ import { handleStreamMusic } from "@/websocket/handlers/handleStreamMusic";
 import { handleMoveClient } from "@/websocket/handlers/moveClient";
 import { handleNTPRequest } from "@/websocket/handlers/ntpRequest";
 import { handlePause } from "@/websocket/handlers/pause";
+import { handleSeek } from "@/websocket/handlers/seek";
 import { handlePlay } from "@/websocket/handlers/play";
 import { handleLivenessPong } from "@/websocket/handlers/livenessPong";
 import { handleReorderClient } from "@/websocket/handlers/reorderClient";
@@ -42,6 +43,11 @@ export const WS_REGISTRY: WebsocketRegistry = {
   [ClientActionEnum.enum.PAUSE]: {
     handle: handlePause,
     description: "Schedule pause action for synchronized playback",
+  },
+
+  [ClientActionEnum.enum.SEEK]: {
+    handle: handleSeek,
+    description: "Schedule a seek without restarting playback",
   },
 
   [ClientActionEnum.enum.START_SPATIAL_AUDIO]: {

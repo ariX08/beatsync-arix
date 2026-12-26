@@ -15,6 +15,7 @@ export const LocationSchema = z.object({
 export const ClientActionEnum = z.enum([
   "PLAY",
   "PAUSE",
+  "SEEK",
   "NTP_REQUEST",
   "START_SPATIAL_AUDIO",
   "STOP_SPATIAL_AUDIO",
@@ -60,6 +61,12 @@ export const PauseActionSchema = z.object({
   type: z.literal(ClientActionEnum.enum.PAUSE),
   audioSource: z.string(),
   trackTimeSeconds: z.number(),
+});
+
+export const SeekActionSchema = z.object({
+  type: z.literal(ClientActionEnum.enum.SEEK),
+  audioSource: z.string(),
+  trackTimeSeconds: z.number().finite().nonnegative(),
 });
 
 const StartSpatialAudioSchema = z.object({
@@ -176,6 +183,7 @@ export const LivenessPongSchema = z.object({
 export const WSRequestSchema = z.discriminatedUnion("type", [
   PlayActionSchema,
   PauseActionSchema,
+  SeekActionSchema,
   NTPRequestPacketSchema,
   StartSpatialAudioSchema,
   StopSpatialAudioSchema,
@@ -202,6 +210,7 @@ export const WSRequestSchema = z.discriminatedUnion("type", [
 export type WSRequestType = z.infer<typeof WSRequestSchema>;
 export type PlayActionType = z.infer<typeof PlayActionSchema>;
 export type PauseActionType = z.infer<typeof PauseActionSchema>;
+export type SeekActionType = z.infer<typeof SeekActionSchema>;
 export type ReorderClientType = z.infer<typeof ReorderClientSchema>;
 export type SetListeningSourceType = z.infer<typeof SetListeningSourceSchema>;
 export type ReorderAudioSourcesType = z.infer<typeof ReorderAudioSourcesSchema>;
